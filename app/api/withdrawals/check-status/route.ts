@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { verifyAuth } from "@/lib/auth";
 import { getAcquirerForUser } from "@/lib/acquirers";
 import { MedusaPayments } from "@/lib/acquirers/medusa";
+import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
 
 /**
  * Verifica e atualiza o status de um saque consultando a adquirente
@@ -64,41 +65,62 @@ export async function POST(request: NextRequest) {
 
     // Buscar configuração da adquirente
     const acquirer = await getAcquirerForUser(sessionUser.userId);
-    
-    if (!acquirer || acquirer.code !== "medusa") {
+
+    if (!acquirer) {
       return NextResponse.json({
         success: false,
         status: withdrawal.status,
-        message: "Verificação automática disponível apenas para Medusa"
+        message: "Adquirente não configurada para verificação"
       });
     }
 
-    // Consultar status na Medusa
-    const client = new MedusaPayments({
-      secretKey: acquirer.api_key,
-      licenseKey: acquirer.api_secret
-    });
-
-    const medusaStatus = await client.getWithdrawalStatus(withdrawal.acquirer_withdrawal_id);
-
-    if (!medusaStatus) {
-      return NextResponse.json({
-        success: false,
-        status: withdrawal.status,
-        message: "Não foi possível consultar status na adquirente"
-      });
-    }
-
-    // Mapear status da Medusa
+    // Consultar status na adquirente e mapear para o status interno.
     let newStatus = withdrawal.status;
-    const medusaStatusLower = medusaStatus.status.toLowerCase();
+    let acquirerRawStatus = "";
 
-    if (["approved", "paid", "completed", "success"].includes(medusaStatusLower)) {
-      newStatus = "completed";
-    } else if (["refused", "failed", "cancelled", "error"].includes(medusaStatusLower)) {
-      newStatus = "failed";
-    } else if (["pending", "processing", "waiting"].includes(medusaStatusLower)) {
-      newStatus = "processing";
+    if (isMedusaOnline(acquirer)) {
+      // Liquidante Medusa Online: GET /api/saques/:id (retorna status ja mapeado)
+      const client = new MedusaOnline({ apiKey: acquirer.api_key, baseUrl: acquirer.api_url });
+      const result = await client.getWithdrawal(withdrawal.acquirer_withdrawal_id);
+      if (!result.success) {
+        return NextResponse.json({
+          success: false,
+          status: withdrawal.status,
+          message: "Não foi possível consultar status na adquirente"
+        });
+      }
+      acquirerRawStatus = result.status || "";
+      if (["completed"].includes(acquirerRawStatus)) newStatus = "completed";
+      else if (["failed", "cancelled", "refunded"].includes(acquirerRawStatus)) newStatus = "failed";
+      else newStatus = "processing";
+    } else if (acquirer.code === "medusa" || acquirer.code === "medusa_white") {
+      // Medusa legada: consulta via cliente legado
+      const client = new MedusaPayments({
+        secretKey: acquirer.api_key,
+        licenseKey: acquirer.api_secret
+      });
+      const medusaStatus = await client.getWithdrawalStatus(withdrawal.acquirer_withdrawal_id);
+      if (!medusaStatus) {
+        return NextResponse.json({
+          success: false,
+          status: withdrawal.status,
+          message: "Não foi possível consultar status na adquirente"
+        });
+      }
+      acquirerRawStatus = medusaStatus.status.toLowerCase();
+      if (["approved", "paid", "completed", "success"].includes(acquirerRawStatus)) {
+        newStatus = "completed";
+      } else if (["refused", "failed", "cancelled", "error"].includes(acquirerRawStatus)) {
+        newStatus = "failed";
+      } else if (["pending", "processing", "waiting"].includes(acquirerRawStatus)) {
+        newStatus = "processing";
+      }
+    } else {
+      return NextResponse.json({
+        success: false,
+        status: withdrawal.status,
+        message: "Verificação automática não disponível para esta adquirente"
+      });
     }
 
     // Se status mudou, atualizar no banco
@@ -150,7 +172,7 @@ export async function POST(request: NextRequest) {
         success: true,
         status: newStatus,
         previous_status: withdrawal.status,
-        medusa_status: medusaStatus.status,
+        acquirer_status: acquirerRawStatus,
         message: `Status atualizado de ${withdrawal.status} para ${newStatus}`
       });
     }
@@ -158,7 +180,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       status: withdrawal.status,
-      medusa_status: medusaStatus.status,
+      acquirer_status: acquirerRawStatus,
       message: "Status não alterado"
     });
 
