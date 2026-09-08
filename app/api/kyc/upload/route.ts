@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     const validSignature = signature.startsWith("ffd8ff") || signature.startsWith("89504e470d0a1a0a") || signature.startsWith("52494646");
     if (!validSignature) return NextResponse.json({ error: "Imagem inválida" }, { status: 400 });
 
-    const principal = await sql`SELECT COALESCE(parent_profile_id, id) AS id FROM profiles WHERE id = ${user.id} LIMIT 1`;
+    const principal = await sql`SELECT COALESCE(NULLIF(parent_profile_id, '')::uuid, id) AS id FROM profiles WHERE id = ${user.id} LIMIT 1`;
     const userId = principal[0]?.id || user.id;
     const encrypted = encryptKycFile(bytes);
 

@@ -219,6 +219,30 @@ export class MedusaOnline {
   }
 
   /**
+   * Consulta o status de um saque via GET /api/saques/:id
+   * Retorna o status ja mapeado para o padrao interno (pending/completed/failed/...).
+   */
+  async getWithdrawal(id: string): Promise<MedusaOnlineWithdrawalResult> {
+    try {
+      const { data } = await this.request<Record<string, any>>(`/api/saques/${encodeURIComponent(id)}`, {
+        method: "GET",
+      });
+      const saque = data.saque || data;
+      const rawStatus = String(saque.status || "pendente").toLowerCase();
+      return {
+        success: true,
+        withdrawalId: String(saque.id || id),
+        status: MEDUSA_ONLINE_STATUS_MAP[rawStatus] || rawStatus,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Erro ao consultar saque",
+      };
+    }
+  }
+
+  /**
    * Registra/atualiza a URL de webhook via POST /webhook
    */
   async registerWebhook(url: string, secret: string): Promise<{ success: boolean; error?: string }> {

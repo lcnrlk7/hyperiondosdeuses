@@ -102,7 +102,7 @@ export async function PUT(request: NextRequest) {
           phone = COALESCE(${phone}, phone),
           bio = COALESCE(${bio}, bio),
           updated_at = NOW()
-        WHERE id = (SELECT COALESCE(parent_profile_id, id) FROM profiles WHERE id = ${user.id})
+        WHERE id = (SELECT COALESCE(NULLIF(parent_profile_id, '')::uuid, id) FROM profiles WHERE id = ${user.id})
       `;
     }
 

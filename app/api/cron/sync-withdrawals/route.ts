@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { notifyWithdrawalCompleted, notifyWithdrawalFailed } from "@/lib/notifications";
+import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
 
 // Mapeamento de status da Medusa para status interno
 const MEDUSA_STATUS_MAP: Record<string, string> = {
@@ -68,14 +69,71 @@ export async function GET(request: Request) {
 
     console.log(`[Sync Withdrawals] ${pendingWithdrawals.length} saques pendentes encontrados`);
 
-    // Buscar configuração da Medusa (inclui medusa e medusa_white)
+    // ── Medusa Online (api.medusapayments.online) ────────────────────────────
+    // Diferente da Medusa legada, aqui NAO existe endpoint de listagem: o status
+    // e consultado saque a saque via GET /api/saques/:id. Buscamos a adquirente
+    // pelo perfil do usuario (profiles.acquirer_id).
+    let onlineSynced = 0;
+    const onlineResults: Array<{ id: string; oldStatus: string; newStatus: string }> = [];
+    const onlineWithdrawals = await sql`
+      SELECT w.id, w.user_id, w.amount, w.net_amount, w.fee, w.pix_key,
+             w.acquirer_withdrawal_id, w.status,
+             a.api_key, a.api_url
+      FROM withdrawals w
+      JOIN profiles p ON p.id = w.user_id
+      JOIN acquirers a ON a.id = p.acquirer_id
+      WHERE w.status = 'processing'
+        AND w.acquirer_withdrawal_id IS NOT NULL
+        AND w.acquirer_withdrawal_id != ''
+        AND (a.api_url ILIKE '%medusapayments.online%' OR a.code ILIKE 'medusa_online%')
+      ORDER BY w.created_at DESC
+      LIMIT 50
+    `;
+
+    for (const w of onlineWithdrawals) {
+      try {
+        const client = new MedusaOnline({ apiKey: w.api_key, baseUrl: w.api_url });
+        const result = await client.getWithdrawal(w.acquirer_withdrawal_id);
+        if (!result.success) continue;
+
+        const mapped = result.status || "";
+        let internalStatus = "processing";
+        if (mapped === "completed") internalStatus = "completed";
+        else if (["failed", "cancelled", "refunded"].includes(mapped)) internalStatus = "failed";
+
+        if (internalStatus === w.status) continue;
+
+        await sql`
+          UPDATE withdrawals SET status = ${internalStatus}, processed_at = NOW() WHERE id = ${w.id}
+        `;
+
+        if (internalStatus === "completed") {
+          await notifyWithdrawalCompleted(
+            w.user_id, Number(w.amount), Number(w.net_amount), Number(w.fee) || 0,
+            w.pix_key || "", w.acquirer_withdrawal_id,
+          );
+        } else if (internalStatus === "failed") {
+          // Devolve o valor debitado (amount = valor + taxa) ao saldo do usuario.
+          await sql`UPDATE profiles SET balance = balance + ${Number(w.amount)} WHERE id = ${w.user_id}`;
+          await notifyWithdrawalFailed(w.user_id, Number(w.amount), "A adquirente recusou o saque");
+        }
+
+        onlineResults.push({ id: w.id, oldStatus: w.status, newStatus: internalStatus });
+        onlineSynced++;
+      } catch (e) {
+        console.error(`[Sync Withdrawals] Erro Medusa Online saque ${w.id}:`, e);
+      }
+    }
+    console.log(`[Sync Withdrawals] Medusa Online: ${onlineSynced} saques sincronizados.`);
+
+    // Buscar configuração da Medusa legada (inclui medusa e medusa_white)
     const acquirers = await sql`
       SELECT code, api_key, api_secret FROM acquirers WHERE code IN ('medusa', 'medusa_white') AND is_active = true
     `;
 
     if (acquirers.length === 0) {
-      console.log("[Sync Withdrawals] Nenhuma Medusa configurada");
-      return NextResponse.json({ error: "Medusa não configurada" }, { status: 500 });
+      // Sem Medusa legada: o resultado da Medusa Online ja e suficiente.
+      return NextResponse.json({ success: true, synced: onlineSynced, results: onlineResults });
     }
 
     // Usar a primeira Medusa para listagem (todas usam a mesma API)
@@ -198,8 +256,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       success: true,
-      synced: syncedCount,
-      results,
+      synced: syncedCount + onlineSynced,
+      results: [...onlineResults, ...results],
     });
   } catch (error) {
     console.error("[Sync Withdrawals] Erro:", error);

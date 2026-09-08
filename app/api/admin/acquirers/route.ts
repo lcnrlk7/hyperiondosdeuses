@@ -1,6 +1,7 @@
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { randomBytes } from "crypto";
 
 export async function GET() {
   try {
@@ -77,8 +78,17 @@ export async function POST(request: Request) {
     // Gerar código a partir do nome se não fornecido
     const code = body.code || body.name.toLowerCase().replace(/[^a-z0-9]/g, "_");
 
+    // Detecta adquirentes da liquidante Medusa Online (Bearer / api.medusapayments.online)
+    const isMedusaOnlineAcquirer =
+      String(code).startsWith("medusa_online") ||
+      String(body.api_url || "").toLowerCase().includes("medusapayments.online");
+
+    // Para Medusa Online, geramos um webhook_secret desde o cadastro para que
+    // o registro automatico e a verificacao HMAC funcionem sem passos extras.
+    const webhookSecret = isMedusaOnlineAcquirer ? randomBytes(32).toString("hex") : null;
+
     const result = await sql`
-      INSERT INTO acquirers (id, name, code, api_url, api_key, api_secret, fee_percentage, fixed_fee, fee_is_percentage, withdrawal_fee, withdrawal_fee_is_percentage, min_deposit, min_withdrawal, max_withdrawal, daily_limit, route_type, is_active, created_at, updated_at)
+      INSERT INTO acquirers (id, name, code, api_url, api_key, api_secret, fee_percentage, fixed_fee, fee_is_percentage, withdrawal_fee, withdrawal_fee_is_percentage, min_deposit, min_withdrawal, max_withdrawal, daily_limit, route_type, is_active, company_id, max_ticket, badge, is_selectable, webhook_secret, created_at, updated_at)
       VALUES (
         ${id},
         ${body.name},
@@ -97,6 +107,11 @@ export async function POST(request: Request) {
         ${body.daily_limit || 10000},
         ${body.route_type || 'white'},
         ${body.is_active ?? true},
+        ${body.company_id || null},
+        ${body.max_ticket || null},
+        ${body.badge || null},
+        ${body.is_selectable ?? false},
+        ${webhookSecret},
         NOW(),
         NOW()
       )

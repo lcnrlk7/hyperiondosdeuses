@@ -895,9 +895,19 @@ export default function AcquirersPage() {
                   type="text"
                   value={form.api_url}
                   onChange={(e) => setForm({ ...form, api_url: e.target.value })}
-                  placeholder="https://api.gateway.com"
+                  placeholder="https://api.medusapayments.online/api/v1"
                   className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
                 />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Para Medusa Online use <span className="font-mono">https://api.medusapayments.online/api/v1</span>. A liquidante é detectada por esta URL.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, api_url: "https://api.medusapayments.online/api/v1" })}
+                  className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                >
+                  Preencher URL da Medusa Online
+                </button>
               </div>
               <div>
                 <label className="text-sm font-medium text-muted-foreground mb-2 block">
@@ -907,9 +917,12 @@ export default function AcquirersPage() {
                   type="text"
                   value={form.api_key}
                   onChange={(e) => setForm({ ...form, api_key: e.target.value })}
-                  placeholder="Chave da API"
-                  className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+                  placeholder="mk_live_..."
+                  className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 font-mono text-sm"
                 />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Chave secreta da conta Medusa Online (formato <span className="font-mono">mk_live_...</span>).
+                </p>
               </div>
               <div>
                 <label className="text-sm font-medium text-muted-foreground mb-2 block">

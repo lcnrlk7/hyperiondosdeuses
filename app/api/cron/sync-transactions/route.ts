@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { notifyPixPaid } from "@/lib/notifications";
 import { confirmPaymentAtomically } from "@/lib/payment-confirmation";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import { MedusaOnline } from "@/lib/acquirers/medusa-online";
 
 // Mapeamento de status da Medusa para status interno
 const MEDUSA_STATUS_MAP: Record<string, string> = {
@@ -51,6 +52,65 @@ export async function GET(request: Request) {
 
     console.log("[Sync Transactions] Iniciando sincronização...");
 
+    // ============================================================
+    // Sweep da liquidante Medusa Online (IDs UUID).
+    // O bloco Medusa legado abaixo so trata IDs numericos, entao as
+    // transacoes Medusa Online eram ignoradas pelo cron. Aqui consultamos
+    // cada pendente pela config da propria adquirente e creditamos de forma
+    // atomica (mesma barreira de idempotencia do webhook/polling).
+    // ============================================================
+    let onlineSynced = 0;
+    try {
+      const onlinePending = await sql`
+        SELECT t.id, t.user_id, t.payer_name, t.acquirer_transaction_id, t.external_id,
+               a.api_key, a.api_url
+        FROM transactions t
+        JOIN acquirers a ON a.id = NULLIF(t.metadata->>'acquirer_id', '')::uuid
+        WHERE t.status IN ('pending', 'processing')
+          AND t.type = 'pix_in'
+          AND t.created_at > NOW() - INTERVAL '24 hours'
+          AND (a.code LIKE 'medusa_online%' OR a.api_url LIKE '%medusapayments.online%')
+        ORDER BY t.created_at DESC
+        LIMIT 100
+      `;
+
+      for (const tx of onlinePending) {
+        const vendaId = tx.acquirer_transaction_id || tx.external_id;
+        if (!vendaId) continue;
+        try {
+          const client = new MedusaOnline({ apiKey: tx.api_key, baseUrl: tx.api_url });
+          const check = await client.getPix(String(vendaId));
+          if (check.success && check.status === "completed" && !check.simulated) {
+            const confirmation = await confirmPaymentAtomically(tx.id, "cron_sync_medusa_online");
+            if (confirmation.credited) {
+              onlineSynced++;
+              try {
+                await notifyPixPaid(
+                  tx.user_id,
+                  confirmation.grossAmount || 0,
+                  confirmation.netAmount || 0,
+                  tx.payer_name || undefined,
+                  tx.id,
+                );
+              } catch {}
+            }
+          } else if (check.success && (check.status === "failed" || check.status === "refunded")) {
+            await sql`
+              UPDATE transactions SET status = ${check.status}, updated_at = NOW()
+              WHERE id = ${tx.id} AND status IN ('pending', 'processing')
+            `;
+          }
+        } catch (e) {
+          console.error(`[Sync Transactions] Erro Medusa Online tx ${tx.id}:`, e);
+        }
+      }
+      if (onlinePending.length > 0) {
+        console.log(`[Sync Transactions] Medusa Online: ${onlineSynced}/${onlinePending.length} confirmadas`);
+      }
+    } catch (e) {
+      console.error("[Sync Transactions] Erro no sweep Medusa Online:", e);
+    }
+
     // Buscar transações pendentes que têm acquirer_transaction_id da Medusa (numérico)
     const pendingTransactions = await sql`
       SELECT t.id, t.user_id, t.amount, t.fee, t.net_amount, t.acquirer_transaction_id, t.status,
@@ -66,8 +126,8 @@ export async function GET(request: Request) {
     `;
 
     if (pendingTransactions.length === 0) {
-      console.log("[Sync Transactions] Nenhuma transação pendente");
-      return NextResponse.json({ success: true, message: "Nenhuma transação pendente", synced: 0 });
+      console.log("[Sync Transactions] Nenhuma transação Medusa legada pendente");
+      return NextResponse.json({ success: true, message: "Nenhuma transação Medusa legada pendente", synced: onlineSynced });
     }
 
     console.log(`[Sync Transactions] ${pendingTransactions.length} transações pendentes`);
@@ -78,7 +138,8 @@ export async function GET(request: Request) {
     `;
 
     if (acquirers.length === 0) {
-      return NextResponse.json({ error: "Medusa não configurada" }, { status: 500 });
+      // Medusa legada pode nao existir (operacao so com Medusa Online) — o sweep acima ja rodou.
+      return NextResponse.json({ success: true, message: "Medusa legada não configurada", synced: onlineSynced });
     }
 
     const secretKey = acquirers[0].api_key;
@@ -115,7 +176,7 @@ export async function GET(request: Request) {
 
     if (!Array.isArray(medusaTransactions) || medusaTransactions.length === 0) {
       console.log("[Sync Transactions] Nenhuma transação retornada da Medusa");
-      return NextResponse.json({ success: true, message: "Nenhuma transação na Medusa", synced: 0 });
+      return NextResponse.json({ success: true, message: "Nenhuma transação na Medusa", synced: onlineSynced });
     }
 
     console.log(`[Sync Transactions] ${medusaTransactions.length} transações da Medusa`);
@@ -228,7 +289,9 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       checked: pendingTransactions.length,
-      synced: syncedCount,
+      synced: syncedCount + onlineSynced,
+      medusaLegacySynced: syncedCount,
+      medusaOnlineSynced: onlineSynced,
       results,
     });
   } catch (error) {

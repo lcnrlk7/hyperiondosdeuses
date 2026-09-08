@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { MedusaPayments, MEDUSA_STATUS_MAP } from "@/lib/acquirers/medusa";
-import { MedusaOnline } from "@/lib/acquirers/medusa-online";
+import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
 import { notifyPixPaid } from "@/lib/notifications";
 import { confirmPaymentAtomically } from "@/lib/payment-confirmation";
 
@@ -78,70 +78,57 @@ export async function GET(request: NextRequest) {
       const metadata = typeof transaction.metadata === 'string' 
         ? JSON.parse(transaction.metadata) 
         : transaction.metadata;
-      acquirerId = metadata.acquirer_id;
+      acquirerId = metadata.acquirer_id || null;
       // Também verificar se o acquirer code foi salvo diretamente
       if (metadata.acquirer_code) {
         acquirerCode = metadata.acquirer_code;
       }
     }
 
-    // Buscar adquirente pelo ID
-    if (!acquirerCode && acquirerId) {
-      const acqResult = await sql`SELECT code FROM acquirers WHERE id = ${acquirerId}`;
-      if (acqResult.length > 0) {
-        acquirerCode = acqResult[0].code;
-      }
+    // Carregar a configuracao COMPLETA da adquirente (nao apenas o code), para
+    // detectar corretamente a liquidante Medusa Online mesmo quando o CEO
+    // cadastra a conta com um code proprio (ex.: "conta2"). A deteccao passa a
+    // considerar a api_url, e nao so o prefixo do code.
+    let acquirerRow: { code?: string; api_key?: string; api_url?: string; api_secret?: string } | null = null;
+    if (acquirerId) {
+      const r = await sql`SELECT code, api_key, api_url, api_secret FROM acquirers WHERE id = ${acquirerId} LIMIT 1`;
+      if (r.length > 0) acquirerRow = r[0] as typeof acquirerRow;
     }
-
-    // Se não encontrou, verificar pelo acquirer_transaction_id
-    // IDs numéricos geralmente são da Medusa
-    if (!acquirerCode && transaction.acquirer_transaction_id) {
-      const txnId = String(transaction.acquirer_transaction_id);
-      const isNumericId = /^\d+$/.test(txnId);
-      acquirerCode = isNumericId ? 'medusa' : 'misticpay';
+    if (!acquirerRow && acquirerCode) {
+      const r = await sql`SELECT code, api_key, api_url, api_secret FROM acquirers WHERE code = ${acquirerCode} LIMIT 1`;
+      if (r.length > 0) acquirerRow = r[0] as typeof acquirerRow;
     }
-
-    // Fallback: verificar pelo external_id
-    if (!acquirerCode && transaction.external_id) {
-      acquirerCode = 'medusa';
+    // Fallback: se ID numerico e provavelmente Medusa legada
+    if (!acquirerRow && transaction.acquirer_transaction_id && /^\d+$/.test(String(transaction.acquirer_transaction_id))) {
+      const r = await sql`SELECT code, api_key, api_url, api_secret FROM acquirers WHERE code = 'medusa' AND is_active = true LIMIT 1`;
+      if (r.length > 0) acquirerRow = r[0] as typeof acquirerRow;
     }
-
-    // Último fallback: buscar adquirente ativa padrão
-    if (!acquirerCode) {
-      const defaultAcq = await sql`
-        SELECT code FROM acquirers WHERE is_active = true ORDER BY created_at DESC LIMIT 1
-      `;
-      if (defaultAcq.length > 0) {
-        acquirerCode = defaultAcq[0].code;
-      }
+    // Ultimo fallback: adquirente ativa padrao
+    if (!acquirerRow) {
+      const r = await sql`SELECT code, api_key, api_url, api_secret FROM acquirers WHERE is_active = true ORDER BY created_at DESC LIMIT 1`;
+      if (r.length > 0) acquirerRow = r[0] as typeof acquirerRow;
     }
+    acquirerCode = acquirerRow?.code || acquirerCode;
 
-
-
-    if (transaction.acquirer_transaction_id || transaction.external_id) {
+    if ((transaction.acquirer_transaction_id || transaction.external_id) && acquirerRow) {
       try {
         let newStatus = transaction.status;
         let paidAt: string | null = null;
 
-        // Verificar com Medusa Online (adquirentes medusa_online_*)
-        if (acquirerCode && acquirerCode.startsWith('medusa_online')) {
-          const onlineAcq = await sql`
-            SELECT api_key, api_url FROM acquirers WHERE code = ${acquirerCode} LIMIT 1
-          `;
-          if (onlineAcq.length > 0) {
-            const client = new MedusaOnline({
-              apiKey: onlineAcq[0].api_key,
-              baseUrl: onlineAcq[0].api_url,
-            });
-            const checkResult = await client.getPix(
-              transaction.acquirer_transaction_id || transaction.external_id
-            );
-            // getPix ja devolve status interno (pending/completed/failed/refunded)
-            if (checkResult.success && checkResult.status) {
-              newStatus = checkResult.status;
-              if (newStatus === "completed") {
-                paidAt = new Date().toISOString();
-              }
+        // Verificar com a liquidante Medusa Online (detecta por api_url, nao so pelo code)
+        if (isMedusaOnline(acquirerRow)) {
+          const client = new MedusaOnline({
+            apiKey: acquirerRow.api_key as string,
+            baseUrl: acquirerRow.api_url,
+          });
+          const checkResult = await client.getPix(
+            transaction.acquirer_transaction_id || transaction.external_id
+          );
+          // getPix ja devolve status interno (pending/completed/failed/refunded)
+          if (checkResult.success && checkResult.status) {
+            newStatus = checkResult.status;
+            if (newStatus === "completed") {
+              paidAt = new Date().toISOString();
             }
           }
         }
