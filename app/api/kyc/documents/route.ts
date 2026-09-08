@@ -8,7 +8,7 @@ export async function GET() {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     await ensureKycStorageSchema();
-    const principal = await sql`SELECT COALESCE(parent_profile_id, id) AS id FROM profiles WHERE id = ${user.id} LIMIT 1`;
+    const principal = await sql`SELECT COALESCE(NULLIF(parent_profile_id, '')::uuid, id) AS id FROM profiles WHERE id = ${user.id} LIMIT 1`;
     const userId = principal[0]?.id || user.id;
     const profile = await sql`SELECT kyc_status, kyc_rejection_reason FROM profiles WHERE id = ${userId} LIMIT 1`;
     const documents = await sql`
