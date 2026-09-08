@@ -12,6 +12,7 @@ import {
   Gift,
   ArrowLeftRight,
   ChevronRight,
+  Pin,
 } from "lucide-react";
 
 interface Notification {
@@ -34,6 +35,7 @@ const typeConfig: Record<string, { icon: typeof Info; color: string; bgColor: st
   error: { icon: AlertCircle, color: "text-red-400", bgColor: "bg-red-400/10" },
   reward: { icon: Gift, color: "text-primary", bgColor: "bg-primary/10" },
   transaction: { icon: ArrowLeftRight, color: "text-purple-400", bgColor: "bg-purple-400/10" },
+  announcement: { icon: Pin, color: "text-blue-400", bgColor: "bg-blue-400/10" },
 };
 
 export function UserNotificationsBanner({ userId }: UserNotificationsBannerProps) {
@@ -119,15 +121,27 @@ export function UserNotificationsBanner({ userId }: UserNotificationsBannerProps
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className={`${config.bgColor} border border-border rounded-xl p-4 mb-4`}
+            className={`${
+              currentNotification.type === "announcement"
+                ? "bg-blue-500/10 border-blue-500/30"
+                : `${config.bgColor} border-border`
+            } border rounded-xl p-4 mb-4`}
           >
             <div className="flex items-start gap-3">
               <div className={`p-2 rounded-lg ${config.bgColor}`}>
                 <Icon className={`w-5 h-5 ${config.color}`} />
               </div>
               <div className="flex-1 min-w-0">
+                {currentNotification.type === "announcement" && (
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
+                      Administração
+                    </span>
+                    <span className="w-1 h-1 rounded-full bg-blue-400" />
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-medium text-foreground truncate">
+                  <h4 className="font-semibold text-foreground truncate">
                     {currentNotification.title}
                   </h4>
                   <div className="flex items-center gap-2 shrink-0">
@@ -224,6 +238,14 @@ export function UserNotificationsBanner({ userId }: UserNotificationsBannerProps
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
                           <div>
+                            {notification.type === "announcement" && (
+                              <div className="flex items-center gap-1.5 mb-0.5">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
+                                  Administração
+                                </span>
+                                <span className="w-1 h-1 rounded-full bg-blue-400" />
+                              </div>
+                            )}
                             <h4 className="font-medium text-foreground text-sm">
                               {notification.title}
                             </h4>

@@ -15,6 +15,8 @@ import {
   AlertCircle,
   Info,
   Gift,
+  Pin,
+  ArrowLeftRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,13 +40,61 @@ interface UserProfile {
 }
 
 const typeOptions = [
+  { value: "announcement", label: "Administração (destaque)", icon: Pin, color: "text-blue-400" },
   { value: "info", label: "Informação", icon: Info, color: "text-blue-400" },
   { value: "success", label: "Sucesso", icon: CheckCircle, color: "text-green-400" },
   { value: "warning", label: "Aviso", icon: AlertCircle, color: "text-yellow-400" },
   { value: "error", label: "Erro", icon: AlertCircle, color: "text-red-400" },
   { value: "reward", label: "Premiação", icon: Gift, color: "text-purple-400" },
-  { value: "transaction", label: "Transação", icon: Bell, color: "text-primary" },
+  { value: "transaction", label: "Transação", icon: ArrowLeftRight, color: "text-purple-400" },
 ];
+
+// Espelha exatamente o card renderizado no painel do usuário (UserNotificationsBanner)
+const previewTypeConfig: Record<string, { icon: typeof Info; color: string; bgColor: string }> = {
+  announcement: { icon: Pin, color: "text-blue-400", bgColor: "bg-blue-400/10" },
+  info: { icon: Info, color: "text-blue-400", bgColor: "bg-blue-400/10" },
+  success: { icon: CheckCircle, color: "text-green-400", bgColor: "bg-green-400/10" },
+  warning: { icon: AlertCircle, color: "text-yellow-400", bgColor: "bg-yellow-400/10" },
+  error: { icon: AlertCircle, color: "text-red-400", bgColor: "bg-red-400/10" },
+  reward: { icon: Gift, color: "text-primary", bgColor: "bg-primary/10" },
+  transaction: { icon: ArrowLeftRight, color: "text-purple-400", bgColor: "bg-purple-400/10" },
+};
+
+function NotificationPreview({ type, title, message }: { type: string; title: string; message: string }) {
+  const config = previewTypeConfig[type] || previewTypeConfig.info;
+  const Icon = config.icon;
+  const isAnnouncement = type === "announcement";
+
+  return (
+    <div
+      className={`${
+        isAnnouncement ? "bg-blue-500/10 border-blue-500/30" : `${config.bgColor} border-border`
+      } border rounded-xl p-4`}
+    >
+      <div className="flex items-start gap-3">
+        <div className={`p-2 rounded-lg ${config.bgColor}`}>
+          <Icon className={`w-5 h-5 ${config.color}`} />
+        </div>
+        <div className="flex-1 min-w-0">
+          {isAnnouncement && (
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
+                Administração
+              </span>
+              <span className="w-1 h-1 rounded-full bg-blue-400" />
+            </div>
+          )}
+          <h4 className="font-semibold text-foreground truncate">
+            {title || "Título da notificação"}
+          </h4>
+          <p className="text-sm text-muted-foreground line-clamp-2">
+            {message || "A mensagem que o usuário verá aparece aqui."}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -58,7 +108,7 @@ export default function NotificationsPage() {
   const [formData, setFormData] = useState({
     title: "",
     message: "",
-    type: "info",
+    type: "announcement",
     isGlobal: true,
     selectedUserId: "",
   });
@@ -155,7 +205,7 @@ export default function NotificationsPage() {
     setFormData({
       title: "",
       message: "",
-      type: "info",
+      type: "announcement",
       isGlobal: true,
       selectedUserId: "",
     });
@@ -389,6 +439,18 @@ export default function NotificationsPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                {/* Preview ao vivo — exatamente como o usuário verá no painel */}
+                <div>
+                  <label className="text-sm text-muted-foreground mb-1 block">
+                    Prévia
+                  </label>
+                  <NotificationPreview
+                    type={formData.type}
+                    title={formData.title}
+                    message={formData.message}
+                  />
                 </div>
 
                 <div>
