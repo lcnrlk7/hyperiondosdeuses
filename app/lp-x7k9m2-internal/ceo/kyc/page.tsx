@@ -89,19 +89,30 @@ export default function KYCPage() {
   const [actionLoading, setActionLoading] = useState(false);
 
   async function approveUser(user: UserKYC) {
+    const withoutDocuments = user.documents.length === 0;
+    if (
+      withoutDocuments &&
+      !confirm(
+        "Aprovar SEM documentos? Use apenas como último caso — o usuário terá acesso completo à plataforma sem verificação de identidade.",
+      )
+    ) {
+      return;
+    }
+
     setActionLoading(true);
     try {
       const response = await fetch("/api/admin/kyc", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, action: "approve" }),
+        body: JSON.stringify({ userId: user.id, action: "approve", allowWithoutDocuments: withoutDocuments }),
       });
 
+      const result = await response.json().catch(() => ({}));
       if (response.ok) {
         loadUsers();
         setShowModal(false);
       } else {
-        alert("Erro ao aprovar usuário");
+        alert(result.error || "Erro ao aprovar usuário");
       }
     } catch (error) {
       console.error("[v0] Error approving user:", error);
@@ -112,8 +123,8 @@ export default function KYCPage() {
   }
 
   async function rejectUser(user: UserKYC) {
-    if (!rejectionReason) {
-      alert("Informe o motivo da rejeição");
+    if (rejectionReason.trim().length < 5) {
+      alert("Informe o motivo da reprovação (mínimo de 5 caracteres). O usuário verá esse motivo e poderá reenviar os documentos.");
       return;
     }
 
@@ -125,16 +136,17 @@ export default function KYCPage() {
         body: JSON.stringify({ 
           userId: user.id, 
           action: "reject", 
-          rejectionReason 
+          rejectionReason: rejectionReason.trim()
         }),
       });
 
+      const result = await response.json().catch(() => ({}));
       if (response.ok) {
         loadUsers();
         setShowModal(false);
         setRejectionReason("");
       } else {
-        alert("Erro ao rejeitar usuário");
+        alert(result.error || "Erro ao rejeitar usuário");
       }
     } catch (error) {
       console.error("[v0] Error rejecting user:", error);
@@ -478,12 +490,12 @@ export default function KYCPage() {
                   {selectedUser.documents.length > 0 && (
                     <div>
                       <p className="text-sm text-muted-foreground mb-2">
-                        Motivo da Rejeicao (se aplicavel)
+                        Motivo da reprovação (o usuário verá e poderá reenviar os documentos)
                       </p>
                       <textarea
                         value={rejectionReason}
                         onChange={(e) => setRejectionReason(e.target.value)}
-                        placeholder="Informe o motivo caso rejeite a verificacao..."
+                        placeholder="Ex: foto ilegível, documento cortado, selfie sem o documento..."
                         className="w-full px-4 py-3 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 resize-none h-24"
                       />
                     </div>
@@ -511,7 +523,7 @@ export default function KYCPage() {
                         className="flex-1 px-4 py-3 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {actionLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <XCircle className="w-5 h-5" />}
-                        Rejeitar
+                        Reprovar e pedir reenvio
                       </button>
                     )}
                     <button
