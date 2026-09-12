@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
         if (wdResult.length > 0) {
           const withdrawal = wdResult[0];
           await sql`
-            UPDATE withdrawals SET status = 'failed', admin_notes = ${data.failure_reason || 'Falha no processamento'}
+            UPDATE withdrawals SET status = 'failed', failed_reason = ${data.failure_reason || 'Falha no processamento'}, updated_at = NOW()
             WHERE id = ${withdrawal.id}
           `;
 

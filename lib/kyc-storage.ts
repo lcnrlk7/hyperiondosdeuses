@@ -48,6 +48,9 @@ async function setupKycStorageSchema() {
   await sql`ALTER TABLE kyc_documents ADD COLUMN IF NOT EXISTS content_type text`;
   await sql`ALTER TABLE kyc_documents ADD COLUMN IF NOT EXISTS file_size integer`;
   await sql`ALTER TABLE kyc_documents ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now()`;
+  // Backfill para bancos onde a tabela foi criada antes desta coluna existir.
+  // Sem ela, o UPDATE de aprovacao/reprovacao de KYC falha com erro 500.
+  await sql`ALTER TABLE kyc_documents ADD COLUMN IF NOT EXISTS reviewed_by uuid`;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS kyc_documents_user_type_unique ON kyc_documents(user_id, document_type)`;
   await sql`CREATE INDEX IF NOT EXISTS kyc_documents_review_queue_idx ON kyc_documents(status, created_at DESC)`;
   await sql`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS kyc_rejection_reason text`;

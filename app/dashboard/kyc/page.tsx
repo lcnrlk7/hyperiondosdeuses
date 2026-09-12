@@ -14,6 +14,41 @@ const fields: Array<{ type: DocType; title: string; description: string }> = [
 
 interface KycData { kyc_status: string; rejection_reason?: string | null; documents: Array<{ document_type: DocType; file_name: string; status: string }> }
 
+// Fotos de camera (principalmente a selfie) chegam com varios MB. Enviadas inteiras,
+// o bytea criptografado vai no corpo da requisicao como hex (~2x o tamanho) e estoura
+// o limite de payload do Neon (SQL-over-HTTP), retornando erro. Redimensionamos e
+// recomprimimos no cliente para manter o documento legivel e o upload sempre pequeno.
+const MAX_DIMENSION = 1600;
+const TARGET_BYTES = 1_000_000;
+
+async function compressImage(file: File): Promise<File> {
+  if (typeof document === "undefined" || !file.type.startsWith("image/")) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    const width = Math.round(bitmap.width * scale);
+    const height = Math.round(bitmap.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { bitmap.close(); return file; }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    let quality = 0.85;
+    let blob: Blob | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob || blob.size <= TARGET_BYTES) break;
+      quality -= 0.15;
+    }
+    if (!blob) return file;
+    const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], name, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
 export default function KycPage() {
   const [data, setData] = useState<KycData>({ kyc_status: "not_started", documents: [] });
   const [loading, setLoading] = useState(true);
@@ -29,11 +64,18 @@ export default function KycPage() {
   async function upload(type: DocType, file?: File) {
     if (!file) return;
     setUploading(type); setError(null);
-    const form = new FormData(); form.set("file", file); form.set("documentType", type);
-    const response = await fetch("/api/kyc/upload", { method: "POST", body: form });
-    const result = await response.json();
-    if (!response.ok) setError(result.error || "Falha ao enviar documento");
-    await load(); setUploading(null);
+    try {
+      const optimized = await compressImage(file);
+      const form = new FormData(); form.set("file", optimized); form.set("documentType", type);
+      const response = await fetch("/api/kyc/upload", { method: "POST", body: form });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) setError(result.error || "Falha ao enviar documento");
+      await load();
+    } catch {
+      setError("Falha ao enviar documento. Tente novamente.");
+    } finally {
+      setUploading(null);
+    }
   }
 
   if (loading) return <div className="flex min-h-[400px] items-center justify-center"><Loader2 className="size-8 animate-spin text-primary" /></div>;
