@@ -302,6 +302,27 @@ export function WalletContent() {
     }
   };
 
+  // Polling automatico enquanto o PIX esta pendente: consulta o status a cada 4s
+  // (o endpoint reconfirma com a adquirente e credita de forma atomica). Antes so
+  // havia o botao manual "Verificar Pagamento", entao a tela nunca atualizava sozinha.
+  useEffect(() => {
+    if (!pixTransaction || pixTransaction.status === "completed") return;
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch(`/api/pix/status?transactionId=${pixTransaction.id}`);
+        const data = await response.json();
+        if (data.status === "completed" || data.status === "paid") {
+          setPixTransaction((prev) => (prev ? { ...prev, status: "completed" } : null));
+          loadBalance();
+        }
+      } catch {
+        // silencioso: nova tentativa no proximo ciclo
+      }
+    }, 4000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pixTransaction?.id, pixTransaction?.status]);
+
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("pt-BR", {
       style: "currency",
