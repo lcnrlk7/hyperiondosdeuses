@@ -67,27 +67,36 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, message: "Ja processada" });
     }
 
-    // Atualizar status da transacao
-    await sql`
-      UPDATE bot_transactions 
-      SET status = ${internalStatus}, updated_at = NOW()
-      WHERE id = ${tx.id}
-    `;
-
-    // Se pagamento confirmado, creditar saldo
+    // Se pagamento confirmado, creditar saldo (idempotente + atomico)
     if (internalStatus === "completed") {
       const netAmount = Number(tx.net_amount);
-      const newBalance = Number(tx.user_balance) + netAmount;
-      
-      // Atualizar saldo do usuario do bot
-      await sql`
-        UPDATE bot_users 
-        SET 
-          balance = ${newBalance},
-          total_deposited = total_deposited + ${Number(tx.amount)},
-          updated_at = NOW()
-        WHERE id = ${tx.bot_user_id}
+
+      // SEGURANCA: transiciona a transacao para 'completed' apenas se ainda nao
+      // estava e credita o saldo na MESMA operacao, com incremento relativo. Como
+      // este webhook nao possui assinatura, isso impede que um reenvio (ou uma
+      // chamada repetida forjada) credite o mesmo deposito mais de uma vez, e
+      // evita apagar creditos concorrentes que a escrita absoluta anterior causava.
+      const credited = await sql`
+        WITH done AS (
+          UPDATE bot_transactions
+          SET status = 'completed', updated_at = NOW()
+          WHERE id = ${tx.id} AND status <> 'completed'
+          RETURNING bot_user_id
+        )
+        UPDATE bot_users u
+        SET balance = u.balance + ${netAmount},
+            total_deposited = u.total_deposited + ${Number(tx.amount)},
+            updated_at = NOW()
+        FROM done
+        WHERE u.id = done.bot_user_id
+        RETURNING u.balance AS new_balance
       `;
+
+      if (credited.length === 0) {
+        return NextResponse.json({ success: true, message: "Ja processada" });
+      }
+
+      const newBalance = Number(credited[0].new_balance);
 
       console.log(`[Bot Webhook] Creditado R$ ${netAmount.toFixed(2)} para usuario ${tx.telegram_id}. Novo saldo: R$ ${newBalance.toFixed(2)}`);
 
@@ -149,6 +158,13 @@ export async function POST(request: NextRequest) {
 
     // Se falhou ou expirou
     if (internalStatus === "failed" || internalStatus === "expired") {
+      // Persiste o status sem tocar em saldo (nunca sobrescreve um 'completed').
+      await sql`
+        UPDATE bot_transactions
+        SET status = ${internalStatus}, updated_at = NOW()
+        WHERE id = ${tx.id} AND status <> 'completed'
+      `;
+
       const telegramId = tx.telegram_id;
       if (telegramId) {
         await sendMessage(telegramId, `

@@ -161,25 +161,34 @@ export async function POST(request: NextRequest) {
 
         if (wdResult.length > 0) {
           const withdrawal = wdResult[0];
-          await sql`
-            UPDATE withdrawals SET status = 'failed', failed_reason = ${data.failure_reason || 'Falha no processamento'}, updated_at = NOW()
-            WHERE id = ${withdrawal.id}
+          // SEGURANCA: transicao idempotente + estorno atomico. So devolve o saldo
+          // se ESTE request tirou o saque de um status nao-final. Antes, eventos de
+          // falha duplicados estornavam o valor varias vezes, e a escrita absoluta
+          // (SET balance = ${newBalance}) apagava creditos concorrentes.
+          const refunded = await sql`
+            WITH failed AS (
+              UPDATE withdrawals
+              SET status = 'failed', failed_reason = ${data.failure_reason || 'Falha no processamento'}, updated_at = NOW()
+              WHERE id = ${withdrawal.id} AND status NOT IN ('failed', 'completed', 'rejected')
+              RETURNING user_id, amount
+            )
+            UPDATE profiles p
+            SET balance = p.balance + failed.amount, updated_at = NOW()
+            FROM failed
+            WHERE p.id = failed.user_id
+            RETURNING p.id
           `;
 
-          // Devolver saldo ao usuário
-          const newBalance = (Number(withdrawal.profile_balance) || 0) + Number(withdrawal.amount);
-          await sql`
-            UPDATE profiles SET balance = ${newBalance} WHERE id = ${withdrawal.user_id}
-          `;
+          if (refunded.length > 0) {
+            // Notificar usuário
+            await sql`
+              INSERT INTO user_notifications (user_id, title, message, type)
+              VALUES (${withdrawal.user_id}, 'Saque Falhou', ${`Seu saque de R$ ${withdrawal.amount.toFixed(2)} falhou. O valor foi devolvido ao seu saldo.`}, 'error')
+            `;
 
-          // Notificar usuário
-          await sql`
-            INSERT INTO user_notifications (user_id, title, message, type)
-            VALUES (${withdrawal.user_id}, 'Saque Falhou', ${`Seu saque de R$ ${withdrawal.amount.toFixed(2)} falhou. O valor foi devolvido ao seu saldo.`}, 'error')
-          `;
-          
-          // Notificar no Telegram
-          await notifyUserTransaction(withdrawal.user_id, "withdrawal", Number(withdrawal.amount), "rejected");
+            // Notificar no Telegram
+            await notifyUserTransaction(withdrawal.user_id, "withdrawal", Number(withdrawal.amount), "rejected");
+          }
         }
         break;
       }

@@ -177,33 +177,39 @@ export async function POST(request: NextRequest) {
     // Taxa = 0 (transferencia interna gratuita)
     const fee = 0;
 
-    // Iniciar transacao
-    // Debitar do remetente
-    await sql`
-      UPDATE profiles 
-      SET balance = balance - ${transferAmount}, 
-          updated_at = NOW()
-      WHERE id = ${user.id} AND balance >= ${transferAmount}
-    `;
-
-    // Creditar no destinatario
-    await sql`
-      UPDATE profiles 
-      SET balance = balance + ${transferAmount}, 
-          updated_at = NOW()
-      WHERE id = ${receiver.id}
-    `;
-
-    // Registrar transferencia
+    // SEGURANCA: debito + credito + registro numa unica instrucao atomica.
+    // O credito no destinatario e o INSERT so acontecem se o debito no remetente
+    // realmente ocorrer (saldo suficiente). Antes, o debito era condicional mas o
+    // codigo NAO checava se ele aconteceu e creditava o destinatario mesmo assim —
+    // duas transferencias simultaneas do saldo inteiro creditavam o destino duas
+    // vezes enquanto o remetente so perdia uma, criando dinheiro do nada.
     const transferResult = await sql`
+      WITH debited AS (
+        UPDATE profiles
+        SET balance = balance - ${transferAmount}, updated_at = NOW()
+        WHERE id = ${user.id} AND balance >= ${transferAmount}
+        RETURNING id
+      ), credited AS (
+        UPDATE profiles
+        SET balance = balance + ${transferAmount}, updated_at = NOW()
+        WHERE id = ${receiver.id} AND EXISTS (SELECT 1 FROM debited)
+        RETURNING id
+      )
       INSERT INTO internal_transfers (
         sender_id, receiver_id, amount, fee, description, status, created_at
-      ) VALUES (
-        ${user.id}, ${receiver.id}, ${transferAmount}, ${fee}, 
-        ${description || 'Transferencia interna'}, 'completed', NOW()
       )
+      SELECT ${user.id}, ${receiver.id}, ${transferAmount}, ${fee},
+             ${description || 'Transferencia interna'}, 'completed', NOW()
+      FROM debited
       RETURNING id, amount, fee, status, created_at
     `;
+
+    if (transferResult.length === 0) {
+      return NextResponse.json(
+        { error: "Saldo insuficiente ou operacao concorrente detectada. Tente novamente." },
+        { status: 400 }
+      );
+    }
 
     const transfer = transferResult[0];
 
