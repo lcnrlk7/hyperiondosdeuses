@@ -14,7 +14,6 @@ import {
   CreditCard,
   Shield,
   Zap,
-  Globe,
   Clock,
   Activity,
   ArrowLeft,
@@ -112,7 +111,6 @@ export default function StatusPage() {
     "pix-in": CreditCard,
     "pix-out": CreditCard,
     "webhooks": Zap,
-    "telegram": Globe,
     "checkout": CreditCard,
   };
 

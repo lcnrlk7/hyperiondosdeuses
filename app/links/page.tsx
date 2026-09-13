@@ -33,28 +33,7 @@ const links = [
     ),
     color: "from-green-500 to-green-600",
   },
-  {
-    title: "GRUPO DE NETWORK - TELEGRAM",
-    description: "Participe do nosso grupo exclusivo no Telegram.",
-    href: "https://t.me/networkinghyperion",
-    icon: () => (
-      <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-        <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
-      </svg>
-    ),
-    color: "from-blue-400 to-blue-500",
-  },
-  {
-    title: "BOT OFICIAL - TELEGRAM",
-    description: "Automacao, praticidade e controle na palma da mao.",
-    href: "https://t.me/hyperionpay_bot",
-    icon: () => (
-      <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
-        <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2M7.5 13A1.5 1.5 0 0 0 6 14.5 1.5 1.5 0 0 0 7.5 16 1.5 1.5 0 0 0 9 14.5 1.5 1.5 0 0 0 7.5 13m9 0a1.5 1.5 0 0 0-1.5 1.5 1.5 1.5 0 0 0 1.5 1.5 1.5 1.5 0 0 0 1.5-1.5 1.5 1.5 0 0 0-1.5-1.5z" />
-      </svg>
-    ),
-    color: "from-purple-500 to-purple-600",
-  },
+
   {
     title: "SUPORTE - WHATSAPP",
     description: "Fale com nossa equipe de suporte agora mesmo.",

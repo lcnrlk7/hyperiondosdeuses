@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { notifyPixPaid } from "@/lib/notifications";
-import { notifyDeposit, notifyWithdrawal, notifyUserTransaction } from "@/lib/telegram/notify";
 import { confirmPaymentAtomically } from "@/lib/payment-confirmation";
 
 // Comparacao de strings em tempo constante para evitar timing attacks.
@@ -78,9 +77,6 @@ export async function POST(request: NextRequest) {
           if (confirmation.credited) {
             await notifyPixPaid(transaction.user_id, confirmation.grossAmount || 0, confirmation.netAmount || 0, data.payer?.name || undefined, transaction.id);
 
-            const fee = (confirmation.grossAmount || 0) - (confirmation.netAmount || 0);
-            await notifyDeposit(transaction.user_id, confirmation.grossAmount || 0, fee);
-            await notifyUserTransaction(transaction.user_id, "deposit", confirmation.netAmount || 0, "completed");
           }
         }
         break;
@@ -141,10 +137,6 @@ export async function POST(request: NextRequest) {
             VALUES (${withdrawal.user_id}, 'WITHDRAWAL_COMPLETED', 'withdrawal', ${withdrawal.id}, ${JSON.stringify({ amount: withdrawal.net_amount, status: 'completed' })})
           `;
           
-          // Notificar no Telegram
-          const wdFee = Number(withdrawal.amount) - Number(withdrawal.net_amount);
-          await notifyWithdrawal(withdrawal.user_id, Number(withdrawal.amount), wdFee, "completed");
-          await notifyUserTransaction(withdrawal.user_id, "withdrawal", Number(withdrawal.net_amount), "completed");
         }
         break;
       }
@@ -186,8 +178,6 @@ export async function POST(request: NextRequest) {
               VALUES (${withdrawal.user_id}, 'Saque Falhou', ${`Seu saque de R$ ${withdrawal.amount.toFixed(2)} falhou. O valor foi devolvido ao seu saldo.`}, 'error')
             `;
 
-            // Notificar no Telegram
-            await notifyUserTransaction(withdrawal.user_id, "withdrawal", Number(withdrawal.amount), "rejected");
           }
         }
         break;

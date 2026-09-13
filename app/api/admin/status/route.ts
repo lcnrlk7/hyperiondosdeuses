@@ -156,42 +156,6 @@ async function checkWebhooks(): Promise<ServiceCheck> {
   };
 }
 
-// Verificar Telegram Bot
-async function checkTelegram(): Promise<ServiceCheck> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  
-  if (!botToken) {
-    return {
-      id: "telegram",
-      name: "Telegram Bot",
-      description: "Notificacoes Telegram",
-      status: "degraded",
-      latency: 0,
-      lastCheck: new Date().toISOString(),
-      errorRate: 100,
-    };
-  }
-
-  const { success, latency } = await measureLatency(async () => {
-    try {
-      const response = await fetch(`https://api.telegram.org/bot${botToken}/getMe`);
-      return response.ok;
-    } catch {
-      return false;
-    }
-  });
-
-  return {
-    id: "telegram",
-    name: "Telegram Bot",
-    description: "Notificacoes Telegram",
-    status: success ? (latency < 500 ? "operational" : "degraded") : "outage",
-    latency,
-    lastCheck: new Date().toISOString(),
-    errorRate: success ? 0 : 100,
-  };
-}
-
 // Verificar Checkout
 async function checkCheckout(baseUrl: string): Promise<ServiceCheck> {
   const { success, latency } = await measureLatency(async () => {
@@ -299,7 +263,6 @@ export async function GET(request: Request) {
       pixOut,
       apiGateway,
       webhooks,
-      telegram,
       checkout,
     ] = await Promise.all([
       checkDatabase(),
@@ -307,11 +270,10 @@ export async function GET(request: Request) {
       checkMedusaPixOut(),
       checkApiGateway(baseUrl),
       checkWebhooks(),
-      checkTelegram(),
       checkCheckout(baseUrl),
     ]);
 
-    const services = [apiGateway, pixIn, pixOut, database, webhooks, telegram, checkout];
+    const services = [apiGateway, pixIn, pixOut, database, webhooks, checkout];
 
     // Calcula status geral
     const hasOutage = services.some((s) => s.status === "outage");

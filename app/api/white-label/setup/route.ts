@@ -82,7 +82,6 @@ export async function POST() {
         seo_config JSONB DEFAULT '{}',
         email_config JSONB DEFAULT '{}',
         system_config JSONB DEFAULT '{}',
-        telegram_config JSONB DEFAULT '{}',
         
         -- Cores extras
         accent_color TEXT DEFAULT '#FF5500',
@@ -101,7 +100,6 @@ export async function POST() {
       { name: 'seo_config', type: 'JSONB', default: "'{}'" },
       { name: 'email_config', type: 'JSONB', default: "'{}'" },
       { name: 'system_config', type: 'JSONB', default: "'{}'" },
-      { name: 'telegram_config', type: 'JSONB', default: "'{}'" },
       { name: 'accent_color', type: 'TEXT', default: "'#FF5500'" },
       { name: 'success_color', type: 'TEXT', default: "'#22C55E'" },
       { name: 'warning_color', type: 'TEXT', default: "'#F59E0B'" },
