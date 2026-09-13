@@ -125,47 +125,62 @@ export async function POST(request: NextRequest) {
 
     // Se status mudou, atualizar no banco
     if (newStatus !== withdrawal.status) {
-      await sql`
-        UPDATE withdrawals 
-        SET status = ${newStatus}, processed_at = NOW()
-        WHERE id = ${withdrawal_id}
-      `;
-
-      // Se falhou, devolver saldo
       if (newStatus === "failed") {
-        await sql`
-          UPDATE profiles 
-          SET balance = balance + ${Number(withdrawal.amount)}
-          WHERE id = ${sessionUser.userId}
+        // SEGURANCA: transicao idempotente + estorno atomico. Duas chamadas
+        // simultaneas (ou repetidas) nao conseguem estornar o mesmo saque duas
+        // vezes: o saldo so volta se ESTE request tirou o saque do status nao-final.
+        const refunded = await sql`
+          WITH failed AS (
+            UPDATE withdrawals
+            SET status = 'failed', processed_at = NOW()
+            WHERE id = ${withdrawal_id}
+              AND status NOT IN ('failed', 'completed', 'rejected')
+            RETURNING user_id, amount
+          )
+          UPDATE profiles p
+          SET balance = p.balance + failed.amount, updated_at = NOW()
+          FROM failed
+          WHERE p.id = failed.user_id
+          RETURNING p.id
         `;
 
-        // Notificar usuário
+        if (refunded.length > 0) {
+          // Notificar usuário
+          await sql`
+            INSERT INTO user_notifications (id, user_id, title, message, type, created_at)
+            VALUES (
+              ${crypto.randomUUID()},
+              ${sessionUser.userId},
+              'Saque Falhou',
+              ${`Seu saque de R$ ${Number(withdrawal.amount).toFixed(2)} falhou. O valor foi devolvido ao seu saldo.`},
+              'error',
+              NOW()
+            )
+          `;
+        }
+      } else {
+        // Transicao idempotente para status nao-final: nao movimenta saldo.
         await sql`
-          INSERT INTO user_notifications (id, user_id, title, message, type, created_at)
-          VALUES (
-            ${crypto.randomUUID()},
-            ${sessionUser.userId},
-            'Saque Falhou',
-            ${`Seu saque de R$ ${Number(withdrawal.amount).toFixed(2)} falhou. O valor foi devolvido ao seu saldo.`},
-            'error',
-            NOW()
-          )
+          UPDATE withdrawals 
+          SET status = ${newStatus}, processed_at = NOW()
+          WHERE id = ${withdrawal_id}
+            AND status NOT IN ('failed', 'completed', 'rejected')
         `;
-      }
 
-      // Se completou, notificar usuário
-      if (newStatus === "completed") {
-        await sql`
-          INSERT INTO user_notifications (id, user_id, title, message, type, created_at)
-          VALUES (
-            ${crypto.randomUUID()},
-            ${sessionUser.userId},
-            'Saque Concluído!',
-            ${`Seu saque de R$ ${Number(withdrawal.net_amount).toFixed(2)} foi enviado para a chave PIX ${withdrawal.pix_key}.`},
-            'success',
-            NOW()
-          )
-        `;
+        // Se completou, notificar usuário
+        if (newStatus === "completed") {
+          await sql`
+            INSERT INTO user_notifications (id, user_id, title, message, type, created_at)
+            VALUES (
+              ${crypto.randomUUID()},
+              ${sessionUser.userId},
+              'Saque Concluído!',
+              ${`Seu saque de R$ ${Number(withdrawal.net_amount).toFixed(2)} foi enviado para a chave PIX ${withdrawal.pix_key}.`},
+              'success',
+              NOW()
+            )
+          `;
+        }
       }
 
       return NextResponse.json({

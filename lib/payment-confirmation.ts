@@ -1,4 +1,6 @@
 import { sql } from '@/lib/db'
+import { buildAuditLogCte } from '@/lib/audit-logger'
+import { sendAuditLogToDiscord } from '@/lib/discord-webhook'
 
 export interface PaymentConfirmationResult {
   credited: boolean
@@ -23,13 +25,29 @@ export async function confirmPaymentAtomically(
   paidAt?: string | null,
 ): Promise<PaymentConfirmationResult> {
   const auditId = crypto.randomUUID()
-  const rows = await sql`
-    WITH transitioned AS (
+  const auditCte = buildAuditLogCte({
+    parameterOffset: 2,
+    auditId,
+    action: 'PAYMENT_CONFIRMED',
+    entityType: 'transaction',
+    userIdExpression: 't.user_id',
+    entityIdExpression: 't.id',
+    newValueExpression: (parameter) => `jsonb_build_object(
+      'amount', t.amount,
+      'net_amount', ROUND(COALESCE(t.net_amount, t.amount - COALESCE(t.fee, 0))::numeric, 2),
+      'new_balance', c.new_balance,
+      'source', ${parameter(3)}
+    )`,
+    fromClause: 'FROM transitioned t JOIN credited c ON c.user_id = t.user_id',
+    parameterValues: [source],
+  })
+  const rows = (await sql.query(
+    `WITH transitioned AS (
       UPDATE transactions
       SET status = 'completed',
-          paid_at = COALESCE(paid_at, ${paidAt || null}::timestamptz, NOW()),
+          paid_at = COALESCE(paid_at, $2::timestamptz, NOW()),
           updated_at = NOW()
-      WHERE id = ${transactionId}
+      WHERE id = $1
         AND status IN ('pending', 'processing')
       RETURNING id, user_id, amount, fee, net_amount, status
     ), credited AS (
@@ -39,26 +57,32 @@ export async function confirmPaymentAtomically(
       FROM transitioned t
       WHERE p.id = t.user_id
       RETURNING p.id AS user_id, p.balance AS new_balance
-    ), audited AS (
-      INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-      SELECT ${auditId}, t.user_id, 'PAYMENT_CONFIRMED', 'transaction', t.id,
-             jsonb_build_object(
-               'amount', t.amount,
-               'net_amount', ROUND(COALESCE(t.net_amount, t.amount - COALESCE(t.fee, 0))::numeric, 2),
-               'new_balance', c.new_balance,
-               'source', ${source}
-             ), NOW()
-      FROM transitioned t
-      JOIN credited c ON c.user_id = t.user_id
-      RETURNING entity_id
-    )
+    ), ${auditCte.text}
     SELECT t.id, t.user_id, t.amount,
            ROUND(COALESCE(t.net_amount, t.amount - COALESCE(t.fee, 0))::numeric, 2) AS net_amount,
            c.new_balance
     FROM transitioned t
     JOIN credited c ON c.user_id = t.user_id
-    JOIN audited a ON a.entity_id = t.id
-  `
+    JOIN audited a ON a.entity_id = t.id`,
+    [transactionId, paidAt || null, ...auditCte.values],
+  )) as Array<Record<string, unknown>>
+
+  if (rows.length > 0) {
+    sendAuditLogToDiscord({
+      logId: auditId,
+      action: 'PAYMENT_CONFIRMED',
+      entityType: 'transaction',
+      entityId: String(rows[0].id),
+      userId: String(rows[0].user_id),
+      newValue: {
+        amount: rows[0].amount,
+        net_amount: rows[0].net_amount,
+        new_balance: rows[0].new_balance,
+        source,
+      },
+      metadata: { source },
+    })
+  }
 
   if (rows.length === 0) {
     const existing = await sql`

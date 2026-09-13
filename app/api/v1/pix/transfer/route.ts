@@ -74,24 +74,34 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Criar transação
+    // SEGURANCA: debito atomico com verificacao de saldo na propria instrucao.
+    // Antes o saldo era lido em memoria e reescrito (SET balance = ${newBalance}),
+    // o que permitia corrida (double-spend) — duas chamadas simultaneas partiam do
+    // mesmo saldo e gastavam o valor duas vezes — e a escrita absoluta apagava
+    // creditos concorrentes (ex.: um deposito confirmado no mesmo instante).
+    const debit = await sql`
+      UPDATE profiles
+      SET balance = balance - ${totalAmount}, updated_at = NOW()
+      WHERE id = ${profile.id} AND balance >= ${totalAmount}
+      RETURNING balance
+    `
+
+    if (debit.length === 0) {
+      return NextResponse.json(
+        { error: "Saldo insuficiente ou operacao concorrente detectada." },
+        { status: 400 }
+      )
+    }
+
+    const newBalance = Number(debit[0].balance)
+
+    // Criar transação (ja debitada) com status final
     const transactions = await sql`
       INSERT INTO transactions (user_id, type, amount, fee, pix_key, pix_key_type, description, status)
-      VALUES (${profile.id}, 'transfer_out', ${amount}, ${fee}, ${pix_key}, ${pix_key_type}, ${description || null}, 'processing')
+      VALUES (${profile.id}, 'transfer_out', ${amount}, ${fee}, ${pix_key}, ${pix_key_type}, ${description || null}, 'completed')
       RETURNING *
     `
     const transaction = transactions[0]
-
-    // Atualizar saldo
-    const newBalance = Number(profile.balance) - totalAmount
-    await sql`
-      UPDATE profiles SET balance = ${newBalance} WHERE id = ${profile.id}
-    `
-
-    // Atualizar status para completado (simulação)
-    await sql`
-      UPDATE transactions SET status = 'completed' WHERE id = ${transaction.id}
-    `
 
     // Enviar webhook se configurado
     if (profile.webhook_url) {

@@ -2,6 +2,7 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import bcrypt from 'bcryptjs'
+import { recordAuditLog } from '@/lib/audit-logger'
 
 // Listar membros da equipe
 export async function GET() {
@@ -90,11 +91,15 @@ export async function POST(request: NextRequest) {
       RETURNING id, name, email, role, permissions, is_active, created_at
     `
 
-    // Registrar log
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (${null}, 'TEAM_MEMBER_CREATED', 'team_member', ${result[0].id}, ${JSON.stringify({ name, email, role })}, NOW())
-    `
+    // Registrar log e enviar o evento para o Discord.
+    await recordAuditLog({
+      userId: null,
+      action: "TEAM_MEMBER_CREATED",
+      entityType: "team_member",
+      entityId: result[0].id,
+      newValue: { name, email, role },
+      metadata: { adminId: admin.userId, adminName: admin.name, adminEmail: admin.email },
+    })
 
     return NextResponse.json({ success: true, member: result[0] })
   } catch (error) {
@@ -208,7 +213,6 @@ function getDefaultPermissions(role: string) {
         view_status: true,
         view_logs: true,
         view_attacks: true,
-        view_telegram: true,
         view_whitelabel: true,
         view_settings: true,
         manage_settings: true,
@@ -242,7 +246,6 @@ function getDefaultPermissions(role: string) {
         view_status: true,
         view_logs: true,
         view_attacks: false,
-        view_telegram: false,
         view_whitelabel: false,
         view_settings: false,
         manage_settings: false,
@@ -276,7 +279,6 @@ function getDefaultPermissions(role: string) {
         view_status: true,
         view_logs: false,
         view_attacks: false,
-        view_telegram: false,
         view_whitelabel: false,
         view_settings: false,
         manage_settings: false,
@@ -310,7 +312,6 @@ function getDefaultPermissions(role: string) {
         view_status: true,
         view_logs: true,
         view_attacks: true,
-        view_telegram: true,
         view_whitelabel: true,
         view_settings: true,
         manage_settings: true,
@@ -345,7 +346,6 @@ function getDefaultPermissions(role: string) {
         view_status: true,
         view_logs: false,
         view_attacks: false,
-        view_telegram: false,
         view_whitelabel: false,
         view_settings: false,
         manage_settings: false,

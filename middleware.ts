@@ -231,12 +231,8 @@ export async function middleware(request: NextRequest) {
     return response
   }
   
-  // Ignorar webhooks do Telegram, PIX do bot e Didit (nao precisa de auth)
-  if (
-    pathname.startsWith('/api/telegram') ||
-    pathname.startsWith('/api/webhooks/telegram-pix') ||
-    pathname.startsWith('/api/webhooks/didit')
-  ) {
+  // O webhook do Didit valida sua própria assinatura e não precisa de sessão.
+  if (pathname.startsWith('/api/webhooks/didit')) {
     return NextResponse.next()
   }
   

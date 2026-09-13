@@ -8,6 +8,7 @@ import { trackLogin } from "@/lib/login-tracker";
 import { is2FAEnabled, getUserSecret, verifyTOTP, verifyBackupCode } from "@/lib/two-factor";
 import { createLoginCode } from "@/lib/login-code";
 import { sendLoginCodeEmail } from "@/lib/email";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function POST(request: NextRequest) {
   try {
@@ -111,19 +112,18 @@ export async function POST(request: NextRequest) {
 
     if (error || !user) {
       // Registrar tentativa de login falha (sem bloquear)
-      try {
-        await sql`
-          INSERT INTO audit_logs (action, entity_type, new_value, created_at)
-          VALUES ('LOGIN_FAILED', 'auth', ${JSON.stringify({ email, error })}, NOW())
-        `;
-        
-        // Buscar user_id se existir para registrar tentativa
-        const existingUser = await sql`SELECT id FROM profiles WHERE email = ${email} LIMIT 1`;
-        if (existingUser.length > 0) {
-          trackLogin({ userId: existingUser[0].id, success: false });
-        }
-      } catch (logError) {
-        console.error("[v0] Error logging failed login:", logError);
+      await recordAuditLog({
+        action: "LOGIN_FAILED",
+        entityType: "auth",
+        newValue: { email, error },
+        ipAddress: ip,
+        notifyDiscord: true,
+      });
+
+      // Buscar user_id se existir para registrar tentativa
+      const existingUser = await sql`SELECT id FROM profiles WHERE email = ${email} LIMIT 1`;
+      if (existingUser.length > 0) {
+        trackLogin({ userId: existingUser[0].id, success: false });
       }
 
       return NextResponse.json(

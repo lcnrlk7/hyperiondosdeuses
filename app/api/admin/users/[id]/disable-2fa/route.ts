@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 
 // DELETE - Desativar 2FA de usuario (admin)
@@ -29,14 +30,15 @@ export async function DELETE(
     // Desativar 2FA
     await sql`DELETE FROM two_factor_auth WHERE user_id = ${id}`;
 
-    // Registrar acao no audit log
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (${admin.userId}, 'ADMIN_DISABLE_2FA', 'user', ${id}, ${JSON.stringify({ 
-        targetUser: user[0].email,
-        adminName: admin.name 
-      })}, NOW())
-    `;
+    // Registrar ação e enviar o evento para o Discord.
+    await recordAuditLog({
+      userId: admin.isTeamMember ? null : admin.userId,
+      action: "ADMIN_DISABLE_2FA",
+      entityType: "user",
+      entityId: id,
+      newValue: { targetUser: user[0].email, adminName: admin.name },
+      metadata: { adminId: admin.userId, adminEmail: admin.email },
+    });
 
     return NextResponse.json({ 
       success: true, 

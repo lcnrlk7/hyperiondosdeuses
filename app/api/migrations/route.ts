@@ -51,31 +51,6 @@ export async function GET() {
     `;
     results.push("checkouts.require_address column added");
 
-    // Colunas para sistema de lembretes do bot
-    await sql`
-      ALTER TABLE bot_transactions 
-      ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN DEFAULT FALSE
-    `;
-    results.push("bot_transactions.reminder_sent column added");
-
-    await sql`
-      ALTER TABLE bot_transactions 
-      ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMP
-    `;
-    results.push("bot_transactions.reminder_sent_at column added");
-
-    await sql`
-      ALTER TABLE bot_users 
-      ADD COLUMN IF NOT EXISTS last_reminder_at TIMESTAMP
-    `;
-    results.push("bot_users.last_reminder_at column added");
-
-    await sql`
-      ALTER TABLE bot_users 
-      ADD COLUMN IF NOT EXISTS low_balance_alert_at TIMESTAMP
-    `;
-    results.push("bot_users.low_balance_alert_at column added");
-
     // Adicionar coluna custom_fixed_fee em profiles se nao existir
     await sql`
       ALTER TABLE profiles 

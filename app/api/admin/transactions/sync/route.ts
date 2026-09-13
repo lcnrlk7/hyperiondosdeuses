@@ -2,6 +2,7 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { MedusaPayments, MEDUSA_STATUS_MAP } from "@/lib/acquirers/medusa";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export const dynamic = "force-dynamic";
 
@@ -89,19 +90,15 @@ export async function GET() {
               WHERE id = ${tx.user_id}
             `;
 
-            // Log de auditoria
-            await sql`
-              INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-              VALUES (
-                gen_random_uuid(), 
-                ${tx.user_id}, 
-                'PIX_SYNCED', 
-                'transaction', 
-                ${tx.id},
-                ${JSON.stringify({ amount: Number(tx.amount), net_amount: netAmount, new_balance: newBalance })}::jsonb, 
-                NOW()
-              )
-            `;
+            // Log de auditoria e envio do evento para o Discord.
+            await recordAuditLog({
+              userId: tx.user_id,
+              action: "PIX_SYNCED",
+              entityType: "transaction",
+              entityId: tx.id,
+              newValue: { amount: Number(tx.amount), net_amount: netAmount, new_balance: newBalance },
+              metadata: { adminName: admin.name, adminEmail: admin.email },
+            });
 
             // Notificação
             await sql`
@@ -203,20 +200,16 @@ export async function POST(request: Request) {
         WHERE id = ${tx.user_id}
       `;
 
-      // Log
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, old_value, new_value, created_at)
-        VALUES (
-          gen_random_uuid(), 
-          ${tx.user_id}, 
-          'MANUAL_CONFIRM', 
-          'transaction', 
-          ${transactionId},
-          ${JSON.stringify({ balance: currentBalance })}::jsonb,
-          ${JSON.stringify({ balance: newBalance, amount: Number(tx.amount), net_amount: netAmount })}::jsonb, 
-          NOW()
-        )
-      `;
+      // Log e envio do evento para o Discord.
+      await recordAuditLog({
+        userId: tx.user_id,
+        action: "MANUAL_CONFIRM",
+        entityType: "transaction",
+        entityId: transactionId,
+        oldValue: { balance: currentBalance },
+        newValue: { balance: newBalance, amount: Number(tx.amount), net_amount: netAmount },
+        metadata: { adminName: admin.name, adminEmail: admin.email },
+      });
 
       // Notificação
       await sql`

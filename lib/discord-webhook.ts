@@ -11,14 +11,11 @@ try {
   // @vercel/functions nao disponivel (ambiente local)
 }
 
-// Webhook UNICO: todos os avisos (sistema, transacoes, saques, cadastros,
-// suporte, geral e seguranca) vao para este mesmo canal do Discord.
-// Pode ser sobrescrito via env (DISCORD_SECURITY_WEBHOOK_URL).
-const DISCORD_WEBHOOK_URL =
-  process.env.DISCORD_SECURITY_WEBHOOK_URL ||
-  "https://discord.com/api/webhooks/1539423168802980010/NNOKSBJh_-elX-y8AEt_E8kDFvtWV0lvknQRLIYcZGn-0OJn5-ndIO7ZwgNaoPelGIsY";
+// Webhook único para todos os avisos. A URL permanece somente no ambiente
+// do servidor e nunca fica versionada no código-fonte.
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_SECURITY_WEBHOOK_URL?.trim() || undefined;
 
-const DISCORD_WEBHOOKS = {
+const DISCORD_WEBHOOKS: Record<string, string | undefined> = {
   sistema: DISCORD_WEBHOOK_URL,
   transacoes: DISCORD_WEBHOOK_URL,
   saques: DISCORD_WEBHOOK_URL,
@@ -28,8 +25,8 @@ const DISCORD_WEBHOOKS = {
   seguranca: DISCORD_WEBHOOK_URL,
 };
 
-// Cargos marcados nos avisos de seguranca (Discord role IDs)
-const SECURITY_ROLE_IDS = ["1508189791340986370", "1508189792670585004"];
+// Cargo mencionado nos alertas de segurança de alta criticidade.
+const SECURITY_ROLE_IDS = ["1540496294504697876"];
 const SECURITY_ROLE_MENTIONS = SECURITY_ROLE_IDS.map((id) => `<@&${id}>`).join(" ");
 
 // Cores para os embeds
@@ -84,6 +81,7 @@ interface DiscordWebhookPayload {
 // de uma janela curta.
 const _recentSends = new Map<string, number>();
 const DEDUPE_WINDOW_MS = 5000;
+let missingWebhookWarningLogged = false;
 
 function isDuplicateSend(webhookUrl: string, payload: DiscordWebhookPayload): boolean {
   try {
@@ -103,9 +101,17 @@ function isDuplicateSend(webhookUrl: string, payload: DiscordWebhookPayload): bo
 
 // Funcao base para enviar webhook (usa waitUntil para garantir execucao em serverless)
 function sendDiscordWebhook(
-  webhookUrl: string,
+  webhookUrl: string | undefined,
   payload: DiscordWebhookPayload
 ): void {
+  if (!webhookUrl) {
+    if (!missingWebhookWarningLogged) {
+      missingWebhookWarningLogged = true;
+      console.warn("[Discord Webhook] DISCORD_SECURITY_WEBHOOK_URL não configurada; envio ignorado.");
+    }
+    return;
+  }
+
   // Evita mensagens duplicadas quando varios canais apontam para o mesmo webhook
   if (isDuplicateSend(webhookUrl, payload)) return;
 
@@ -167,6 +173,111 @@ function maskEmail(email: string): string {
   const [user, domain] = email.split("@");
   if (user.length <= 3) return email;
   return `${user.slice(0, 3)}***@${domain}`;
+}
+
+function maskPixKey(value: string): string {
+  if (!value) return "N/A";
+  if (value.length <= 4) return "***";
+  return `${value.slice(0, 2)}***${value.slice(-2)}`;
+}
+
+function sanitizeAuditValue(value: unknown, key = ""): unknown {
+  if (value === null || value === undefined) return value;
+
+  const normalizedKey = key.toLowerCase().replace(/[-_]/g, "");
+  if (/(password|secret|token|apikey|authorization|webhook)/i.test(normalizedKey)) {
+    return "[REDACTADO]";
+  }
+  if (normalizedKey.includes("email")) return maskEmail(String(value));
+  if (/(cpf|cnpj|document)/i.test(normalizedKey)) return maskDocument(String(value));
+  if (normalizedKey.includes("pixkey")) return maskPixKey(String(value));
+  if (normalizedKey.includes("phone")) return maskPixKey(String(value));
+
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeAuditValue(item, key));
+  }
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
+        childKey,
+        sanitizeAuditValue(childValue, childKey),
+      ]),
+    );
+  }
+  return value;
+}
+
+function formatAuditValue(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  try {
+    const sanitized = sanitizeAuditValue(value);
+    const text = typeof sanitized === "string" ? sanitized : JSON.stringify(sanitized);
+    return text.length > 900 ? `${text.slice(0, 897)}...` : text;
+  } catch {
+    return "[indisponível]";
+  }
+}
+
+function auditSeverity(
+  action: string,
+  entityType?: string | null,
+): "low" | "medium" | "high" | "critical" {
+  const normalized = `${entityType || ""} ${action}`.toUpperCase();
+  if (/(SQLI|XSS|ATTACK|INJECTION|CRITICAL|DOUBLE|RACE|FRAUD)/.test(normalized)) return "critical";
+  if (/(SECURITY|BLOCKED|UNAUTHORIZED|FORBIDDEN|RATE[_ -]?LIMIT|SUSPICIOUS)/.test(normalized)) return "high";
+  if (/(LOGIN[_ -]?FAILED|FAILED|DENIED|INVALID)/.test(normalized)) return "medium";
+  return "low";
+}
+
+export interface AuditLogDiscordData {
+  logId?: string | null;
+  action: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  userId?: string | null;
+  description?: string | null;
+  oldValue?: unknown;
+  newValue?: unknown;
+  metadata?: unknown;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt?: string | Date | null;
+}
+
+/** Envia um registro estruturado somente depois que ele já foi persistido. */
+export function sendAuditLogToDiscord(data: AuditLogDiscordData): void {
+  const severity = auditSeverity(data.action, data.entityType);
+  const mentionRoles = severity === "high" || severity === "critical";
+  const fields: DiscordEmbed["fields"] = [
+    { name: "Ação", value: `\`${data.action}\``, inline: true },
+    { name: "Severidade", value: severity.toUpperCase(), inline: true },
+  ];
+
+  if (data.entityType) fields.push({ name: "Entidade", value: data.entityType, inline: true });
+  if (data.entityId) fields.push({ name: "ID da entidade", value: `\`${data.entityId}\``, inline: false });
+  if (data.userId) fields.push({ name: "Usuário/ator", value: `\`${data.userId}\``, inline: true });
+  if (data.description) fields.push({ name: "Descrição", value: formatAuditValue(data.description), inline: false });
+  if (data.oldValue !== undefined) fields.push({ name: "Valor anterior", value: formatAuditValue(data.oldValue), inline: false });
+  if (data.newValue !== undefined) fields.push({ name: "Novo valor", value: formatAuditValue(data.newValue), inline: false });
+  if (data.metadata !== undefined) fields.push({ name: "Metadados", value: formatAuditValue(data.metadata), inline: false });
+  if (data.ipAddress) fields.push({ name: "IP", value: `\`${data.ipAddress}\``, inline: true });
+  if (data.userAgent) fields.push({ name: "User-Agent", value: formatAuditValue(data.userAgent), inline: false });
+
+  const embed: DiscordEmbed = {
+    title: "Registro de auditoria",
+    description: data.createdAt ? `Registrado em ${new Date(data.createdAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : undefined,
+    color: severity === "critical" ? COLORS.error : severity === "high" ? COLORS.warning : COLORS.info,
+    fields,
+    footer: { text: "Hyperion Pay • Auditoria" },
+    timestamp: data.createdAt ? new Date(data.createdAt).toISOString() : new Date().toISOString(),
+    author: { name: "Auditoria do sistema" },
+  };
+
+  sendDiscordWebhook(DISCORD_WEBHOOKS.seguranca, {
+    content: mentionRoles ? SECURITY_ROLE_MENTIONS : undefined,
+    embeds: [embed],
+    allowed_mentions: mentionRoles ? { roles: SECURITY_ROLE_IDS } : { parse: [] },
+  });
 }
 
 // ==================== LOGS DE TRANSACOES ====================

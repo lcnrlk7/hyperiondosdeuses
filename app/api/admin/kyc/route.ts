@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { ensureKycStorageSchema } from "@/lib/kyc-storage";
 import { verifyKycReviewer } from "@/lib/kyc-reviewer-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET() {
   const reviewer = await verifyKycReviewer();
@@ -46,22 +47,21 @@ export async function PUT(request: NextRequest) {
   await sql`UPDATE kyc_documents SET status = ${status}, rejection_reason = ${action === "reject" ? rejectionReason.trim() : null}, reviewed_by = NULL, reviewed_at = NOW(), updated_at = NOW() WHERE user_id = ${userId}`;
   await sql`UPDATE profiles SET kyc_status = ${status}, kyc_rejection_reason = ${action === "reject" ? rejectionReason.trim() : null}, kyc_reviewed_by = ${reviewer.id}, kyc_reviewed_at = NOW(), liveness_status = ${action === "approve" ? "approved" : "declined"}, updated_at = NOW() WHERE id = ${userId}`;
 
-  // Auditoria: registra especialmente a aprovacao sem documentos (ultimo caso).
-  // user_id fica NULL porque o revisor e um team_member (fora da tabela profiles,
-  // alvo da FK); o revisor vai no new_value. entity_id aponta para o profile alvo.
-  try {
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (
-        NULL,
-        ${action === "approve" ? (docCount === 0 ? "KYC_APPROVED_WITHOUT_DOCS" : "KYC_APPROVED") : "KYC_REJECTED"},
-        'kyc',
-        ${userId},
-        ${JSON.stringify({ status, docCount, reviewer: reviewer.id, reviewerEmail: reviewer.email, reason: action === "reject" ? rejectionReason.trim() : null })},
-        NOW()
-      )
-    `;
-  } catch {}
+  // Auditoria: registra especialmente a aprovação sem documentos e envia o evento.
+  await recordAuditLog({
+    userId: null,
+    action: action === "approve" ? (docCount === 0 ? "KYC_APPROVED_WITHOUT_DOCS" : "KYC_APPROVED") : "KYC_REJECTED",
+    entityType: "kyc",
+    entityId: userId,
+    newValue: {
+      status,
+      docCount,
+      reviewer: reviewer.id,
+      reviewerEmail: reviewer.email,
+      reason: action === "reject" ? rejectionReason.trim() : null,
+    },
+    metadata: { reviewerId: reviewer.id, reviewerName: reviewer.name },
+  });
 
   return NextResponse.json({ success: true, status });
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { notifyPixPaid } from "@/lib/notifications";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export const dynamic = 'force-dynamic';
 
@@ -81,34 +82,27 @@ export async function POST(request: NextRequest) {
       console.error("[Admin Confirm] Error sending notification:", notifError);
     }
 
-    // Log de auditoria
-    try {
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_id, entity_type, description, old_value, new_value, metadata, created_at)
-        VALUES (
-          ${crypto.randomUUID()},
-          ${transaction.user_id},
-          'transaction_manual_confirm',
-          ${transaction.id},
-          'transaction',
-          ${`Transação ${transaction.id} ${forceReprocess ? 'reprocessada' : 'confirmada'}. Valor líquido: R$ ${netAmount.toFixed(2)}`},
-          ${currentBalance.toString()},
-          ${newBalance.toString()},
-          ${JSON.stringify({ 
-            transaction_id: transaction.id, 
-            amount: Number(transaction.amount),
-            net_amount: netAmount,
-            previous_balance: currentBalance,
-            new_balance: newBalance,
-            force_reprocess: forceReprocess || false,
-            already_credited_before: alreadyCredited
-          })},
-          NOW()
-        )
-      `;
-    } catch (logError) {
-      console.error("Error creating audit log:", logError);
-    }
+    // Log de auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      userId: transaction.user_id,
+      action: "transaction_manual_confirm",
+      entityId: transaction.id,
+      entityType: "transaction",
+      description: `Transação ${transaction.id} ${forceReprocess ? "reprocessada" : "confirmada"}. Valor líquido: R$ ${netAmount.toFixed(2)}`,
+      oldValue: currentBalance.toString(),
+      newValue: newBalance.toString(),
+      metadata: {
+        transaction_id: transaction.id,
+        amount: Number(transaction.amount),
+        net_amount: netAmount,
+        previous_balance: currentBalance,
+        new_balance: newBalance,
+        force_reprocess: forceReprocess || false,
+        already_credited_before: alreadyCredited,
+        adminName: admin.name,
+        adminEmail: admin.email,
+      },
+    });
 
     return NextResponse.json({
       success: true,

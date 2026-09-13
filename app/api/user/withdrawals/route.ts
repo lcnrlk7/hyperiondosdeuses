@@ -2,129 +2,17 @@ import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 
-// Create new withdrawal
-export async function POST(request: NextRequest) {
-  try {
-    const user = await getCurrentUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Nao autorizado" }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const { amount, pixKey, pixKeyType } = body;
-
-    // Validate amount
-    if (!amount || amount <= 0) {
-      return NextResponse.json({ error: "Valor invalido" }, { status: 400 });
-    }
-
-    if (!pixKey) {
-      return NextResponse.json({ error: "Chave PIX obrigatoria" }, { status: 400 });
-    }
-
-    // Get user route type to determine fee
-    const userProfile = await sql`SELECT balance, route_type FROM profiles WHERE id = ${user.id}`;
-    const userBalance = userProfile[0]?.balance || 0;
-    const routeType = userProfile[0]?.route_type || 'black';
-
-    // Taxa fixa de saque baseada na rota
-    const withdrawalFee = routeType === 'black' ? 5 : 2; // Medusa R$ 5, MisticPay R$ 2
-    const minWithdrawal = routeType === 'black' ? 25 : 15;
-    const maxWithdrawal = 50000;
-
-    if (amount < minWithdrawal) {
-      return NextResponse.json({ error: `Valor minimo: R$ ${minWithdrawal}` }, { status: 400 });
-    }
-
-    if (amount > maxWithdrawal) {
-      return NextResponse.json({ error: `Valor maximo: R$ ${maxWithdrawal}` }, { status: 400 });
-    }
-
-    // Calculate fee (fixed fee, not percentage)
-    const fee = withdrawalFee;
-    const netAmount = amount - fee; // What recipient receives
-    const totalDebit = amount; // Total debited from balance
-
-    if (totalDebit > userBalance) {
-      return NextResponse.json({ error: "Saldo insuficiente" }, { status: 400 });
-    }
-
-    // Determine if needs approval (above R$500)
-    const needsApproval = amount > 500;
-    const status = needsApproval ? "pending" : "processing";
-
-    // Create withdrawal record
-    const withdrawal = await sql`
-      INSERT INTO withdrawals (
-        user_id, 
-        amount, 
-        fee, 
-        net_amount,
-        pix_key, 
-        pix_key_type,
-        status,
-        created_at
-      ) VALUES (
-        ${user.id}, 
-        ${amount}, 
-        ${fee}, 
-        ${netAmount},
-        ${pixKey}, 
-        ${pixKeyType || 'PIX'},
-        ${status},
-        NOW()
-      )
-      RETURNING *
-    `;
-
-    // Deduct from user balance
-    await sql`
-      UPDATE profiles 
-      SET balance = balance - ${totalDebit},
-          updated_at = NOW()
-      WHERE id = ${user.id}
-    `;
-
-    // Log the transaction
-    await sql`
-      INSERT INTO transactions (
-        user_id,
-        type,
-        amount,
-        fee,
-        net_amount,
-        status,
-        description,
-        reference_id,
-        created_at
-      ) VALUES (
-        ${user.id},
-        'withdrawal',
-        ${amount},
-        ${fee},
-        ${netAmount},
-        ${status},
-        ${'Saque PIX para ' + pixKey},
-        ${withdrawal[0].id},
-        NOW()
-      )
-    `;
-
-    return NextResponse.json({ 
-      success: true, 
-      withdrawal: withdrawal[0],
-      message: needsApproval 
-        ? "Saque enviado para aprovacao" 
-        : "Saque em processamento"
-    });
-  } catch (error) {
-    console.error("[API] Error creating withdrawal:", error);
-    return NextResponse.json(
-      { error: "Erro ao processar saque" },
-      { status: 500 }
-    );
-  }
+// SEGURANCA: rota de criacao de saque DESCONTINUADA.
+// Esta era uma implementacao duplicada e insegura: nao verificava KYC, prova de
+// vida, conta bloqueada, anti-fraude nem rate limit, e debitava o saldo com
+// "balance = balance - x" SEM a clausula "WHERE balance >= x", permitindo saldo
+// negativo por corrida (double-spend). O app usa exclusivamente
+// /api/withdrawals/create, que aplica todas as protecoes de forma atomica.
+export async function POST() {
+  return NextResponse.json(
+    { error: "Endpoint descontinuado. Use /api/withdrawals/create." },
+    { status: 410 }
+  );
 }
 
 export async function GET(request: NextRequest) {

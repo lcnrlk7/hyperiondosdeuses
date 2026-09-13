@@ -8,6 +8,7 @@ import { logNewTransaction } from "@/lib/discord-webhook";
 import { detectAttack } from "@/lib/sanitize";
 import { logAttack } from "@/lib/attack-logger";
 import { notifyPixCreated } from "@/lib/notifications";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 // Sistema de codigos de erro - nunca expor erros internos ao usuario
 function errorResponse(code: string, status: number, internalMsg?: string) {
@@ -399,23 +400,20 @@ export async function POST(request: NextRequest) {
 
     const transaction = txResult[0];
 
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (
-        ${profile.id}, 
-        'PIX_CHARGE_CREATED', 
-        'transaction', 
-        ${transaction.id}, 
-        ${JSON.stringify({ 
-          amount, 
-          fee, 
-          net_amount: netAmount, 
-          acquirer_transaction_id: pixResult.data.transactionId,
-          description: description || 'Depósito via PIX'
-        })}, 
-        NOW()
-      )
-    `;
+    await recordAuditLog({
+      userId: profile.id,
+      action: "PIX_CHARGE_CREATED",
+      entityType: "transaction",
+      entityId: transaction.id,
+      newValue: {
+        amount,
+        fee,
+        net_amount: netAmount,
+        acquirer_transaction_id: pixResult.data.transactionId,
+        description: description || "Depósito via PIX",
+      },
+      notifyDiscord: false,
+    });
     
     // Log para Discord (usa waitUntil para garantir execucao)
     logNewTransaction({

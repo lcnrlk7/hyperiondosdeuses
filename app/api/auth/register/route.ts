@@ -7,6 +7,7 @@ import { logNewUser } from "@/lib/discord-webhook";
 import { detectAttack, sanitizeName, isValidName, isValidEmailStrict, isValidPhone, isValidCPFStrict } from "@/lib/sanitize";
 import { logAttack } from "@/lib/attack-logger";
 import { consumeEmailVerified } from "@/lib/email-verification";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 const COOKIE_NAME = "auth-token";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
@@ -217,30 +218,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Registrar log de cadastro
-    try {
-      await sql`
-        INSERT INTO audit_logs (user_id, action, entity_type, new_value, created_at)
-        VALUES (${user.id}, 'REGISTER', 'auth', ${JSON.stringify({ email, name, referralCode })}, NOW())
-      `;
-      
-      // Buscar referral_code do usuario recem criado
-      const userProfile = await sql`SELECT referral_code FROM profiles WHERE id = ${user.id}`;
-      const userReferralCode = userProfile[0]?.referral_code;
-      
-      // Log para Discord
-      logNewUser({
-        userId: user.id,
-        name: name,
-        email: email,
-        document: cpf?.replace(/\D/g, ""),
-        phone: phone?.replace(/\D/g, ""),
-        referralCode: userReferralCode,
-        referredBy: referralCode,
-      });
-    } catch (logError) {
-      console.error("[v0] Error logging registration:", logError);
-    }
+    // Registrar log de cadastro sem fazer o webhook interromper a criação.
+    await recordAuditLog({
+      userId: user.id,
+      action: "REGISTER",
+      entityType: "auth",
+      newValue: { email, name, referralCode },
+      notifyDiscord: false,
+    });
+
+    // Buscar referral_code do usuario recem criado
+    const userProfile = await sql`SELECT referral_code FROM profiles WHERE id = ${user.id}`;
+    const userReferralCode = userProfile[0]?.referral_code;
+
+    // Log para Discord
+    logNewUser({
+      userId: user.id,
+      name: name,
+      email: email,
+      document: cpf?.replace(/\D/g, ""),
+      phone: phone?.replace(/\D/g, ""),
+      referralCode: userReferralCode,
+      referredBy: referralCode,
+    });
 
     // Enviar email de boas-vindas
     try {

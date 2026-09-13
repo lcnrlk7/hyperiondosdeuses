@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-logger";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import {
   DEFAULT_ROLE_PERMISSIONS,
@@ -89,13 +90,15 @@ export async function PUT(request: NextRequest) {
       `;
     } catch {}
 
-    // Auditoria
-    try {
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-        VALUES (${crypto.randomUUID()}, ${admin.userId}, 'update_role_permissions', 'role', ${roleKey}, ${JSON.stringify(clean)}, NOW())
-      `;
-    } catch {}
+    // Auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      userId: admin.isTeamMember ? null : admin.userId,
+      action: "update_role_permissions",
+      entityType: "role",
+      entityId: roleKey,
+      newValue: clean,
+      metadata: { adminId: admin.userId, adminName: admin.name, adminEmail: admin.email },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

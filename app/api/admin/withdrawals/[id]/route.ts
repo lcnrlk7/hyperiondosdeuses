@@ -4,6 +4,7 @@ import { getAcquirerForUser, createWithdrawal, detectPixKeyType } from "@/lib/ac
 import { notifyWithdrawalCompleted, notifyWithdrawalFailed } from "@/lib/notifications";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { logWithdrawalStatusUpdate, logAdminAction } from "@/lib/discord-webhook";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function PATCH(
   request: NextRequest,
@@ -66,14 +67,16 @@ export async function PATCH(
       await notifyWithdrawalCompleted(withdrawal.user_id, markPaidGross, markPaidNet, markPaidFee, markPaidPixKey);
       console.log(`[Admin Withdrawal] Push notification enviado para usuario ${withdrawal.user_id}`);
 
-      try {
-        await sql`
-          INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-          VALUES (${crypto.randomUUID()}, ${withdrawal.user_id}, ${'WITHDRAWAL_COMPLETED'}, ${'withdrawal'}, ${id}, ${JSON.stringify({ amount: markPaidGross })}, NOW())
-        `;
-      } catch (auditError) {
-        console.error("Error creating audit log:", auditError);
-      }
+      await recordAuditLog({
+        userId: withdrawal.user_id,
+        action: "WITHDRAWAL_COMPLETED",
+        entityType: "withdrawal",
+        entityId: id,
+        oldValue: { status: withdrawal.status },
+        newValue: { amount: markPaidGross, status: "completed" },
+        metadata: { adminName: admin.name, adminEmail: admin.email },
+        notifyDiscord: false,
+      });
       
       // Log para Discord
       logWithdrawalStatusUpdate({
@@ -137,14 +140,14 @@ export async function PATCH(
         const isInsufficientBalance = errorMessage.toLowerCase().includes("saldo") || errorMessage.toLowerCase().includes("insufficient");
         const approveErrorAmount = Number(withdrawal.amount) || 0;
 
-        try {
-          await sql`
-            INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-            VALUES (${crypto.randomUUID()}, ${withdrawal.user_id}, ${'WITHDRAWAL_FAILED'}, ${'withdrawal'}, ${id}, ${JSON.stringify({ amount: approveErrorAmount, error: errorMessage })}, NOW())
-          `;
-        } catch (auditError) {
-          console.error("Error creating audit log:", auditError);
-        }
+        await recordAuditLog({
+          userId: withdrawal.user_id,
+          action: "WITHDRAWAL_FAILED",
+          entityType: "withdrawal",
+          entityId: id,
+          newValue: { amount: approveErrorAmount, error: errorMessage },
+          metadata: { adminName: admin.name, adminEmail: admin.email },
+        });
 
         return NextResponse.json({
           success: false,
@@ -170,14 +173,16 @@ export async function PATCH(
         VALUES (${crypto.randomUUID()}, ${withdrawal.user_id}, ${'Saque Aprovado'}, ${`Seu saque de R$ ${approveSuccessAmount.toFixed(2)} foi aprovado e está sendo processado.`}, ${'success'}, NOW())
       `;
 
-      try {
-        await sql`
-          INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-          VALUES (${crypto.randomUUID()}, ${withdrawal.user_id}, ${'WITHDRAWAL_APPROVED'}, ${'withdrawal'}, ${id}, ${JSON.stringify({ amount: approveSuccessAmount, acquirer_id: acquirerWithdrawalId })}, NOW())
-        `;
-      } catch (auditError) {
-        console.error("Error creating audit log:", auditError);
-      }
+      await recordAuditLog({
+        userId: withdrawal.user_id,
+        action: "WITHDRAWAL_APPROVED",
+        entityType: "withdrawal",
+        entityId: id,
+        oldValue: { status: "pending" },
+        newValue: { amount: approveSuccessAmount, acquirer_id: acquirerWithdrawalId, status: "processing" },
+        metadata: { adminName: admin.name, adminEmail: admin.email },
+        notifyDiscord: false,
+      });
       
       // Log para Discord
       logWithdrawalStatusUpdate({
@@ -234,15 +239,17 @@ export async function PATCH(
         console.error("[Admin Withdrawal] Error sending rejection notification:", notifError);
       }
 
-      // Criar log de auditoria
-      try {
-        await sql`
-          INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-          VALUES (${crypto.randomUUID()}, ${withdrawal.user_id}, ${'WITHDRAWAL_REJECTED'}, ${'withdrawal'}, ${id}, ${JSON.stringify({ amount: withdrawalAmount, reason, refunded_balance: newBalance })}, NOW())
-        `;
-      } catch (auditError) {
-        console.error("Error creating audit log:", auditError);
-      }
+      // Criar log de auditoria; o evento específico já foi enviado acima.
+      await recordAuditLog({
+        userId: withdrawal.user_id,
+        action: "WITHDRAWAL_REJECTED",
+        entityType: "withdrawal",
+        entityId: id,
+        oldValue: { status: "pending" },
+        newValue: { amount: withdrawalAmount, reason, refunded_balance: newBalance, status: "rejected" },
+        metadata: { adminName: admin.name, adminEmail: admin.email },
+        notifyDiscord: false,
+      });
       
       // Log para Discord
       logWithdrawalStatusUpdate({

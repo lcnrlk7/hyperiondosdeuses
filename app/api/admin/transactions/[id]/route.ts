@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export const dynamic = "force-dynamic";
 
@@ -108,13 +109,15 @@ export async function POST(
         WHERE id = ${id}
       `;
 
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_id, entity_type, old_value, new_value, created_at)
-        VALUES (
-          ${crypto.randomUUID()}, ${admin.userId}, 'transaction_cancel', ${id}, 'transaction',
-          ${status}, ${`cancelled${reason ? ` — ${reason}` : ""}`}, NOW()
-        )
-      `;
+      await recordAuditLog({
+        userId: admin.isTeamMember ? null : admin.userId,
+        action: "transaction_cancel",
+        entityId: id,
+        entityType: "transaction",
+        oldValue: status,
+        newValue: `cancelled${reason ? ` — ${reason}` : ""}`,
+        metadata: { adminId: admin.userId, adminName: admin.name, adminEmail: admin.email },
+      });
 
       return NextResponse.json({ success: true, status: "cancelled" });
     }
@@ -145,15 +148,15 @@ export async function POST(
         WHERE id = ${id}
       `;
 
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_id, entity_type, old_value, new_value, created_at)
-        VALUES (
-          ${crypto.randomUUID()}, ${admin.userId}, 'transaction_refund', ${id}, 'transaction',
-          ${`saldo ${previousBalance.toFixed(2)} / status ${status}`},
-          ${`saldo ${newBalance.toFixed(2)} / estornado R$ ${netAmount.toFixed(2)}${reason ? ` — ${reason}` : ""}`},
-          NOW()
-        )
-      `;
+      await recordAuditLog({
+        userId: admin.isTeamMember ? null : admin.userId,
+        action: "transaction_refund",
+        entityId: id,
+        entityType: "transaction",
+        oldValue: `saldo ${previousBalance.toFixed(2)} / status ${status}`,
+        newValue: `saldo ${newBalance.toFixed(2)} / estornado R$ ${netAmount.toFixed(2)}${reason ? ` — ${reason}` : ""}`,
+        metadata: { adminId: admin.userId, adminName: admin.name, adminEmail: admin.email },
+      });
 
       return NextResponse.json({ success: true, status: "refunded", previousBalance, newBalance });
     }
