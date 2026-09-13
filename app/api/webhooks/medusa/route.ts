@@ -7,6 +7,7 @@ import {
   notifyDeposit 
 } from "@/lib/notifications";
 import { logTransactionStatusUpdate, logWithdrawalStatusUpdate, logWebhookReceived } from "@/lib/discord-webhook";
+import { recordAuditLog } from "@/lib/audit-logger";
 import { sendMerchantWebhook } from "@/lib/merchant-webhook";
   import { sendPixEventToUtmify } from "@/lib/utmify";
 import { MedusaPayments } from "@/lib/acquirers/medusa";
@@ -670,24 +671,20 @@ export async function POST(request: NextRequest) {
         payerName: customer?.name,
       });
 
-      // Registrar audit log
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-        VALUES (
-          ${crypto.randomUUID()},
-          ${transaction.user_id},
-          'PAYMENT_CONFIRMED',
-          'transaction',
-          ${transaction.id},
-          ${JSON.stringify({ 
-            amount: Number(transaction.amount), 
-            net_amount: netAmount, 
-            new_balance: newBalance,
-            payer: customer?.name || 'N/A'
-          })},
-          NOW()
-        )
-      `;
+      // Registrar audit log; o evento específico já foi enviado acima.
+      await recordAuditLog({
+        userId: transaction.user_id as string,
+        action: "PAYMENT_CONFIRMED",
+        entityType: "transaction",
+        entityId: transaction.id as string,
+        newValue: {
+          amount: Number(transaction.amount),
+          net_amount: netAmount,
+          new_balance: newBalance,
+          payer: customer?.name || "N/A",
+        },
+        notifyDiscord: false,
+      });
 
       // Notificacao (sino) e push ja foram criados por notifyPixPaid acima.
       // Nao inserir outra notificacao aqui para evitar duplicidade.

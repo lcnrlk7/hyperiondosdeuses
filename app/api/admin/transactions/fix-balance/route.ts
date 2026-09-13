@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export const dynamic = 'force-dynamic';
 
@@ -70,30 +71,27 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Fix Balance] Saldo corrigido para usuario ${transaction.user_id}. Transacao: ${transaction.id}. Anterior: R$ ${currentBalance.toFixed(2)}, Creditado: R$ ${netAmount.toFixed(2)}, Novo: R$ ${newBalance.toFixed(2)}`);
 
-    // Registrar no audit log
-    await sql`
-      INSERT INTO audit_logs (id, user_id, action, entity_id, entity_type, description, old_value, new_value, metadata, created_at)
-      VALUES (
-        ${crypto.randomUUID()},
-        ${transaction.user_id},
-        'BALANCE_FIX',
-        ${transaction.id},
-        'transaction',
-        ${`Correção de saldo para transação ${transaction.id}. Valor: R$ ${netAmount.toFixed(2)}`},
-        ${currentBalance.toString()},
-        ${newBalance.toString()},
-        ${JSON.stringify({ 
-          transaction_id: transaction.id, 
-          amount: Number(transaction.amount),
-          net_amount: netAmount,
-          previous_balance: currentBalance,
-          new_balance: newBalance,
-          was_already_credited: wasAlreadyCredited,
-          previous_credit_log: existingCredit[0] || null
-        })},
-        NOW()
-      )
-    `;
+    // Registrar no audit log e enviar o evento para o Discord.
+    await recordAuditLog({
+      userId: transaction.user_id,
+      action: "BALANCE_FIX",
+      entityId: transaction.id,
+      entityType: "transaction",
+      description: `Correção de saldo para transação ${transaction.id}. Valor: R$ ${netAmount.toFixed(2)}`,
+      oldValue: currentBalance.toString(),
+      newValue: newBalance.toString(),
+      metadata: {
+        transaction_id: transaction.id,
+        amount: Number(transaction.amount),
+        net_amount: netAmount,
+        previous_balance: currentBalance,
+        new_balance: newBalance,
+        was_already_credited: wasAlreadyCredited,
+        previous_credit_log: existingCredit[0] || null,
+        adminName: admin.name,
+        adminEmail: admin.email,
+      },
+    });
 
     // Criar notificacao para o usuario
     await sql`

@@ -2,6 +2,7 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 // GET - Lista todas as premiações e premiações de usuários
 export async function GET() {
@@ -89,17 +90,14 @@ export async function POST(request: NextRequest) {
       )
     `;
 
-    // Log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value)
-      VALUES (
-        ${session.userId},
-        'CREATE_REWARD',
-        'reward',
-        ${result[0].id},
-        ${JSON.stringify({ user_id, type, amount, status })}
-      )
-    `;
+    // Log de auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      userId: session.userId,
+      action: "CREATE_REWARD",
+      entityType: "reward",
+      entityId: result[0].id,
+      newValue: { user_id, type, amount, status },
+    });
 
     return NextResponse.json({ success: true, reward: result[0] });
   } catch (error) {
@@ -165,18 +163,15 @@ export async function PUT(request: NextRequest) {
       `;
     }
 
-    // Log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_value, new_value)
-      VALUES (
-        ${session.userId},
-        'UPDATE_REWARD_STATUS',
-        'reward',
-        ${id},
-        ${JSON.stringify(current[0])},
-        ${JSON.stringify({ status, credited_at: creditedAt })}
-      )
-    `;
+    // Log de auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      userId: session.userId,
+      action: "UPDATE_REWARD_STATUS",
+      entityType: "reward",
+      entityId: id,
+      oldValue: current[0],
+      newValue: { status, credited_at: creditedAt },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -213,18 +208,15 @@ export async function DELETE(request: NextRequest) {
 
     await sql`DELETE FROM rewards WHERE id = ${id}`;
 
-    // Log de auditoria
+    // Log de auditoria e envio do evento para o Discord.
     if (current.length > 0) {
-      await sql`
-        INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_value)
-        VALUES (
-          ${session.userId},
-          'DELETE_REWARD',
-          'reward',
-          ${id},
-          ${JSON.stringify(current[0])}
-        )
-      `;
+      await recordAuditLog({
+        userId: session.userId,
+        action: "DELETE_REWARD",
+        entityType: "reward",
+        entityId: id,
+        oldValue: current[0],
+      });
     }
 
     return NextResponse.json({ success: true });

@@ -23,6 +23,11 @@ export const sql = new Proxy((() => undefined) as unknown as NeonQueryFunction<f
   apply(_target, thisArg, argArray) {
     return Reflect.apply(getSql() as unknown as (...args: unknown[]) => unknown, thisArg, argArray)
   },
+  get(_target, property) {
+    const client = getSql() as unknown as Record<PropertyKey, unknown>
+    const value = Reflect.get(client, property)
+    return typeof value === 'function' ? value.bind(client) : value
+  },
 })
 
 // Helper function to check if database is configured

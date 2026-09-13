@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { requireKycReviewer } from "@/lib/kyc-reviewer-auth";
 import { logKYCStatusUpdate, logAdminAction } from "@/lib/discord-webhook";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function POST(
   request: Request,
@@ -50,18 +51,16 @@ export async function POST(
       WHERE user_id = ${userId} AND status = 'pending'
     `;
 
-    // Registrar log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (
-        ${admin.id},
-        'KYC_APPROVED',
-        'kyc',
-        ${userId},
-        ${JSON.stringify({ documents: requiredTypes, approvedBy: admin.id })},
-        NOW()
-      )
-    `;
+    // Registrar log; os embeds específicos são enviados abaixo.
+    await recordAuditLog({
+      userId: null,
+      action: "KYC_APPROVED",
+      entityType: "kyc",
+      entityId: userId,
+      newValue: { documents: requiredTypes, approvedBy: admin.id },
+      metadata: { reviewerId: admin.id, reviewerName: admin.name, reviewerEmail: admin.email },
+      notifyDiscord: false,
+    });
     
     // Log para Discord
     logKYCStatusUpdate({

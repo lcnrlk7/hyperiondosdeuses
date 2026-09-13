@@ -1,6 +1,7 @@
 import { sql } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export const dynamic = 'force-dynamic';
 
@@ -42,44 +43,24 @@ export async function POST(request: NextRequest) {
       WHERE id = ${userId}
     `;
 
-    // Registrar log de auditoria
+    // Registrar log de auditoria e enviar o evento para o Discord.
     const logId = crypto.randomUUID();
-    try {
-      await sql`
-        INSERT INTO audit_logs (
-          id, 
-          user_id, 
-          action, 
-          entity_type, 
-          entity_id, 
-          old_value, 
-          new_value, 
-          created_at
-        )
-        VALUES (
-          ${logId},
-          ${userId},
-          ${operation === 'add' ? 'BALANCE_CREDIT' : 'BALANCE_DEBIT'},
-          'profile',
-          ${userId},
-          ${JSON.stringify({ 
-            balance: oldBalance,
-            email: user.email,
-            name: user.name
-          })},
-          ${JSON.stringify({ 
-            balance: newBalance, 
-            amount: amount,
-            operation: operation,
-            reason: reason || (operation === 'add' ? 'Crédito manual pelo admin' : 'Débito manual pelo admin'),
-            changed_at: new Date().toISOString()
-          })},
-          NOW()
-        )
-      `;
-    } catch (logError) {
-      console.error("Error creating audit log:", logError);
-    }
+    await recordAuditLog({
+      id: logId,
+      userId,
+      action: operation === "add" ? "BALANCE_CREDIT" : "BALANCE_DEBIT",
+      entityType: "profile",
+      entityId: userId,
+      oldValue: { balance: oldBalance, email: user.email, name: user.name },
+      newValue: {
+        balance: newBalance,
+        amount,
+        operation,
+        reason: reason || (operation === "add" ? "Crédito manual pelo admin" : "Débito manual pelo admin"),
+        changed_at: new Date().toISOString(),
+      },
+      metadata: { adminName: admin.name, adminEmail: admin.email },
+    });
 
     // Nota: Alteracoes de saldo pelo admin NAO geram notificacoes para o usuario
     // O registro fica apenas no audit_log para controle interno

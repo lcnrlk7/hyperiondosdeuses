@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 const SETTING_KEY = "platform_limits";
 
@@ -65,13 +66,15 @@ export async function PUT(request: NextRequest) {
       `;
     }
 
-    // Auditoria
-    try {
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-        VALUES (${crypto.randomUUID()}, ${admin.userId}, 'update_platform_limits', 'settings', ${SETTING_KEY}, ${JSON.stringify(clean)}, NOW())
-      `;
-    } catch {}
+    // Auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      userId: admin.isTeamMember ? null : admin.userId,
+      action: "update_platform_limits",
+      entityType: "settings",
+      entityId: SETTING_KEY,
+      newValue: clean,
+      metadata: { adminId: admin.userId, adminName: admin.name, adminEmail: admin.email },
+    });
 
     return NextResponse.json({ success: true, limits: clean });
   } catch (error) {

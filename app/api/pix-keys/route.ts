@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET() {
   try {
@@ -76,23 +77,15 @@ export async function POST(request: NextRequest) {
 
     const pixKey = result[0];
 
-    // Registrar log de auditoria (try-catch para não bloquear a operação principal)
-    try {
-      await sql`
-        INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, new_value, created_at)
-        VALUES (
-          ${crypto.randomUUID()},
-          ${user.id},
-          ${'PIX_KEY_CREATED'},
-          ${'pix_key'},
-          ${id},
-          ${JSON.stringify({ key_type: keyType, is_primary: isPrimary || false })},
-          NOW()
-        )
-      `;
-    } catch (auditError) {
-      console.error("Error creating audit log:", auditError);
-    }
+    // Registrar log sem bloquear a operação principal.
+    await recordAuditLog({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      action: "PIX_KEY_CREATED",
+      entityType: "pix_key",
+      entityId: id,
+      newValue: { key_type: keyType, is_primary: isPrimary || false },
+    });
 
     return NextResponse.json({ success: true, pixKey });
   } catch (error) {
@@ -144,20 +137,16 @@ export async function DELETE(request: NextRequest) {
       DELETE FROM pix_keys WHERE id = ${keyId} AND user_id = ${user.id}
     `;
 
-    // Registrar log de auditoria
-    await sql`
-      INSERT INTO audit_logs (id, user_id, action, entity_id, entity_type, description, metadata, created_at)
-      VALUES (
-        ${crypto.randomUUID()},
-        ${user.id},
-        'PIX_KEY_REMOVED',
-        ${keyId},
-        'pix_key',
-        ${`Chave ${pixKey.key_type.toUpperCase()} removida`},
-        ${JSON.stringify({ pix_key_id: keyId, key_type: pixKey.key_type })},
-        NOW()
-      )
-    `;
+    // Registrar log de auditoria sem expor o valor da chave PIX.
+    await recordAuditLog({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      action: "PIX_KEY_REMOVED",
+      entityId: keyId,
+      entityType: "pix_key",
+      description: `Chave ${pixKey.key_type.toUpperCase()} removida`,
+      metadata: { pix_key_id: keyId, key_type: pixKey.key_type },
+    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

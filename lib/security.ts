@@ -2,6 +2,7 @@ import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { logSecurityEvent } from "@/lib/discord-webhook";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 // Palavras-chave para inferir severidade do evento de seguranca a partir da acao
 function inferSeverity(action: string): "low" | "medium" | "high" | "critical" {
@@ -123,27 +124,20 @@ export async function logSuspiciousActivity(
   details: string,
   ip: string
 ): Promise<void> {
-  // 1) Persistir no banco (tela de logs do admin). A coluna correta e
-  //    entity_type + new_value (nao existe coluna "details" em audit_logs).
-  try {
-    await sql`
-      INSERT INTO audit_logs (id, user_id, action, entity_type, ip_address, new_value, created_at)
-      VALUES (
-        ${crypto.randomUUID()},
-        ${userId},
-        ${action},
-        'security',
-        ${ip},
-        ${JSON.stringify({ details, ip })},
-        NOW()
-      )
-    `;
-  } catch (error) {
-    console.error("[Security] Failed to log suspicious activity:", error);
-  }
+  // Persistir o log de auditoria e manter o alerta especializado abaixo como
+  // única mensagem de segurança no Discord para evitar duplicidade.
+  await recordAuditLog({
+    userId,
+    action,
+    entityType: "security",
+    description: details,
+    newValue: { details, ip },
+    ipAddress: ip,
+    notifyDiscord: false,
+  });
 
-  // 2) Enviar aviso bonito ao Discord (canal de seguranca). Alertas HIGH/CRITICAL
-  //    marcam os cargos responsaveis automaticamente.
+  // Enviar aviso bonito ao Discord (canal de seguranca). Alertas HIGH/CRITICAL
+  // marcam os cargos responsaveis automaticamente.
   try {
     const severity = inferSeverity(action);
     logSecurityEvent({

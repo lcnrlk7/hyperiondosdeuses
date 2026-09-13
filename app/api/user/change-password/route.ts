@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import bcrypt from "bcryptjs";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function POST(request: Request) {
   try {
@@ -72,11 +73,13 @@ export async function POST(request: Request) {
       WHERE id = ${user.id}
     `;
 
-    // Log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, new_value, created_at)
-      VALUES (${user.id}, 'PASSWORD_CHANGED', 'auth', '{"via": "dashboard"}', NOW())
-    `;
+    // Log de auditoria sem armazenar qualquer senha.
+    await recordAuditLog({
+      userId: user.id,
+      action: "PASSWORD_CHANGED",
+      entityType: "auth",
+      newValue: { via: "dashboard" },
+    });
 
     return NextResponse.json({
       success: true,

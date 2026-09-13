@@ -2,6 +2,7 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 export async function GET() {
   try {
@@ -118,11 +119,13 @@ export async function POST(request: Request) {
       RETURNING *
     `;
 
-    // Log de auditoria
-    await sql`
-      INSERT INTO audit_logs (action, entity_type, entity_id, new_value)
-      VALUES ('CREATE_ACQUIRER', 'acquirer', ${id}, ${JSON.stringify({ name: body.name, code })})
-    `;
+    // Log de auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      action: "CREATE_ACQUIRER",
+      entityType: "acquirer",
+      entityId: id,
+      newValue: { name: body.name, code },
+    });
 
     return NextResponse.json({ success: true, acquirer: result[0] });
   } catch (error) {
@@ -173,11 +176,13 @@ export async function DELETE(request: Request) {
 
     await sql`DELETE FROM acquirers WHERE id = ${id}`;
 
-    // Log de auditoria
-    await sql`
-      INSERT INTO audit_logs (action, entity_type, entity_id, old_value)
-      VALUES ('DELETE_ACQUIRER', 'acquirer', ${id}, ${JSON.stringify({ name: acquirer.name, code: acquirer.code, unlinkedProfiles: linkedProfiles })})
-    `;
+    // Log de auditoria e envio do evento para o Discord.
+    await recordAuditLog({
+      action: "DELETE_ACQUIRER",
+      entityType: "acquirer",
+      entityId: id,
+      oldValue: { name: acquirer.name, code: acquirer.code, unlinkedProfiles: linkedProfiles },
+    });
 
     return NextResponse.json({ success: true, unlinkedProfiles: linkedProfiles });
   } catch (error) {

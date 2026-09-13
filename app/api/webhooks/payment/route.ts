@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { notifyPixPaid } from "@/lib/notifications";
 import { confirmPaymentAtomically } from "@/lib/payment-confirmation";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 // Comparacao de strings em tempo constante para evitar timing attacks.
 function safeEqual(a: string, b: string): boolean {
@@ -131,11 +132,14 @@ export async function POST(request: NextRequest) {
             VALUES (${withdrawal.user_id}, 'Saque Concluído!', ${`Seu saque de R$ ${withdrawal.net_amount.toFixed(2)} foi processado e enviado para sua conta PIX.`}, 'success')
           `;
 
-          // Log de auditoria
-          await sql`
-            INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value)
-            VALUES (${withdrawal.user_id}, 'WITHDRAWAL_COMPLETED', 'withdrawal', ${withdrawal.id}, ${JSON.stringify({ amount: withdrawal.net_amount, status: 'completed' })})
-          `;
+          // Log de auditoria; falhas no Discord não interrompem o webhook.
+          await recordAuditLog({
+            userId: withdrawal.user_id,
+            action: "WITHDRAWAL_COMPLETED",
+            entityType: "withdrawal",
+            entityId: withdrawal.id,
+            newValue: { amount: withdrawal.net_amount, status: "completed" },
+          });
           
         }
         break;

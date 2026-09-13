@@ -7,6 +7,7 @@ import { trackLogin, checkNewDevice } from "@/lib/login-tracker";
 import { verifyLoginCode, createLoginCode } from "@/lib/login-code";
 import { sendLoginCodeEmail } from "@/lib/email";
 import { lookupGeoLocation } from "@/lib/geo-ip";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 const COOKIE_NAME = "auth-token";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
@@ -116,28 +117,29 @@ export async function POST(request: NextRequest) {
     // Geolocalizacao do IP (nao bloqueia o login se falhar)
     const geo = await lookupGeoLocation(ip);
 
-    // Registrar login bem-sucedido (sem bloquear)
-    try {
-      await sql`
-        INSERT INTO audit_logs (user_id, action, entity_type, ip_address, new_value, created_at)
-        VALUES (${user.id}, 'LOGIN', 'auth', ${ip}, ${JSON.stringify({ email: user.email, ip, location: geo.label })}, NOW())
-      `;
-      trackLogin({ userId: user.id, success: true });
-      const isNewDevice = await checkNewDevice(user.id);
-      logLogin({
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        ip,
-        location: geo.label,
-        locationFlag: geo.flag,
-        userAgent: request.headers.get("user-agent") || undefined,
-        isAdmin: user.role === "admin" || user.role === "ceo",
-        isNewDevice,
-      });
-    } catch (logError) {
-      console.error("[v0] Error logging successful login:", logError);
-    }
+    // Registrar login bem-sucedido sem bloquear a emissão da sessão.
+    await recordAuditLog({
+      userId: user.id,
+      action: "LOGIN",
+      entityType: "auth",
+      newValue: { email: user.email, ip, location: geo.label },
+      ipAddress: ip,
+      userAgent: request.headers.get("user-agent"),
+      notifyDiscord: false,
+    });
+    trackLogin({ userId: user.id, success: true });
+    const isNewDevice = await checkNewDevice(user.id);
+    logLogin({
+      userId: user.id,
+      userName: user.name,
+      userEmail: user.email,
+      ip,
+      location: geo.label,
+      locationFlag: geo.flag,
+      userAgent: request.headers.get("user-agent") || undefined,
+      isAdmin: user.role === "admin" || user.role === "ceo",
+      isNewDevice,
+    });
 
     try {
       await sql`UPDATE profiles SET updated_at = NOW(), last_ip = ${ip} WHERE id = ${user.id}`;

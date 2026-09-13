@@ -2,6 +2,7 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { recordAuditLog } from "@/lib/audit-logger";
 import { sendPushToAllUsers, sendMotivationalToAll } from "@/lib/push-notifications";
 
 export async function GET() {
@@ -219,17 +220,14 @@ export async function POST(request: NextRequest) {
       `;
     }
 
-    // Log de auditoria
+    // Log de auditoria e envio do evento para o Discord.
     if (session) {
-      await sql`
-        INSERT INTO audit_logs (user_id, action, entity_type, new_value)
-        VALUES (
-          ${session.userId},
-          'CREATE_NOTIFICATION',
-          'notification',
-          ${JSON.stringify({ title, message, type, is_global, user_id })}
-        )
-      `;
+      await recordAuditLog({
+        userId: session.userId,
+        action: "CREATE_NOTIFICATION",
+        entityType: "notification",
+        newValue: { title, message, type, is_global, user_id },
+      });
     }
 
     return NextResponse.json({ success: true });

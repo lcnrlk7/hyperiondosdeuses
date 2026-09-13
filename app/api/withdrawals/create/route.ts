@@ -12,7 +12,8 @@ import { validateWithdrawal, getClientIP, logSuspiciousActivity, rateLimit, isVa
 import { logWithdrawalRequest } from "@/lib/discord-webhook";
 import { detectAttack } from "@/lib/sanitize";
 import { logAttack } from "@/lib/attack-logger";
-  import { notifyWithdrawalRequested } from "@/lib/notifications";
+import { recordAuditLog } from "@/lib/audit-logger";
+import { notifyWithdrawalRequested } from "@/lib/notifications";
 
 export async function POST(request: NextRequest) {
   try {
@@ -363,26 +364,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Registrar log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (
-        ${sessionUser.id},
-        ${requiresApproval ? 'WITHDRAWAL_PENDING' : 'WITHDRAWAL_PROCESSING'},
-        'withdrawal',
-        ${withdrawalId},
-        ${JSON.stringify({ 
-          amount, 
-          fee: totalFee, 
-          net_amount: netAmount, 
-          pix_key: pixKey, 
-          requires_approval: requiresApproval, 
-          status: withdrawalStatus,
-          acquirer: acquirer?.code 
-        })},
-        NOW()
-      )
-    `;
+    // Registrar log de auditoria sem bloquear o processamento do saque.
+    await recordAuditLog({
+      userId: sessionUser.id,
+      action: requiresApproval ? "WITHDRAWAL_PENDING" : "WITHDRAWAL_PROCESSING",
+      entityType: "withdrawal",
+      entityId: withdrawalId,
+      newValue: {
+        amount,
+        fee: totalFee,
+        net_amount: netAmount,
+        pix_key: pixKey,
+        requires_approval: requiresApproval,
+        status: withdrawalStatus,
+        acquirer: acquirer?.code,
+      },
+      ipAddress: ip,
+      notifyDiscord: false,
+    });
     
     // Log para Discord
     logWithdrawalRequest({

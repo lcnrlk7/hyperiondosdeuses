@@ -5,6 +5,7 @@ import crypto from "crypto";
 import { logNewTransaction, logAPIUsage } from "@/lib/discord-webhook";
 import { assertUserVerified } from "@/lib/kyc-guard";
 import { notifyPixCreated } from "@/lib/notifications";
+import { recordAuditLog } from "@/lib/audit-logger";
 
 // Funcao para extrair credenciais do request
 function extractCredentials(request: NextRequest): { clientId: string | null; clientSecret: string | null } {
@@ -254,24 +255,21 @@ export async function POST(request: NextRequest) {
 
     const transaction = txResult[0];
 
-    // Registrar log de auditoria
-    await sql`
-      INSERT INTO audit_logs (user_id, action, entity_type, entity_id, new_value, created_at)
-      VALUES (
-        ${profile.id}, 
-        'PIX_INTEGRATION_CREATED', 
-        'transaction', 
-        ${transaction.id}, 
-        ${JSON.stringify({ 
-          amount, 
-          fee, 
-          net_amount: netAmount, 
-          integration_id: profile.id,
-          integration_name: profile.name
-        })}, 
-        NOW()
-      )
-    `;
+    // Registrar log de auditoria; os embeds de transação e API já cobrem o evento.
+    await recordAuditLog({
+      userId: profile.id,
+      action: "PIX_INTEGRATION_CREATED",
+      entityType: "transaction",
+      entityId: transaction.id,
+      newValue: {
+        amount,
+        fee,
+        net_amount: netAmount,
+        integration_id: profile.id,
+        integration_name: profile.name,
+      },
+      notifyDiscord: false,
+    });
     
     // Log para Discord
     logNewTransaction({
