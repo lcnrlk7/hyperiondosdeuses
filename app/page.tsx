@@ -24,7 +24,7 @@ import { AccountManager } from "@/components/landing/account-manager";
 import { SOCIAL } from "@/lib/social";
 
 const WHATSAPP_URL =
-  "https://wa.me/5598981502071?text=" +
+  "https://wa.me/5511922049134?text=" +
   encodeURIComponent("Olá! Vim pela HyperionPay e gostaria de falar com meu gerente de contas.");
 
 const REGISTER_URL = "/auth/register";

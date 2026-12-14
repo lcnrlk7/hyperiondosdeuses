@@ -1,7 +1,8 @@
 import { MessageCircle, BadgeCheck, Clock, Sparkles, ArrowUpRight } from "lucide-react";
 
-const WHATSAPP_NUMBER = "5598981502071";
-const WHATSAPP_DISPLAY = "(98) 98150-2071";
+const WHATSAPP_NUMBER = "5511922049134";
+const WHATSAPP_DISPLAY = "(11) 92204-9134";
+const MANAGER_NAME = "Luciano";
 const WHATSAPP_MESSAGE = encodeURIComponent(
   "Olá! Vim pela HyperionPay e gostaria de falar com meu gerente de contas.",
 );
@@ -83,7 +84,7 @@ export function AccountManager() {
                   </span>
                 </div>
                 <div>
-                  <p className="text-base font-semibold text-slate-900">Seu gerente HyperionPay</p>
+                  <p className="text-base font-semibold text-slate-900">{MANAGER_NAME} · Gerente HyperionPay</p>
                   <p className="text-sm text-emerald-600 flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     Online · responde rápido
