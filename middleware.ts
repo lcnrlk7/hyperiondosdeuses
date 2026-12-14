@@ -169,10 +169,10 @@ function getClientIp(request: NextRequest): string {
          'unknown'
 }
 
-// SEGURANCA: unico email autorizado a acessar rotas administrativas.
-// Deve ser identico a ADMIN_EMAIL em lib/admin-auth.ts (nao importamos de la
+// SEGURANCA: emails autorizados a acessar rotas administrativas.
+// Deve ser identico a ADMIN_EMAILS em lib/admin-auth.ts (nao importamos de la
 // para evitar puxar next/headers para o bundle do middleware/edge).
-const ADMIN_API_EMAIL = 'elicecontadodiscord@gmail.com'
+const ADMIN_API_EMAILS = ['elicecontadodiscord@gmail.com', 'hyperionpay.com.br@gmail.com']
 
 // Extrai o email do token da sessao (equipe ou usuario), validando a assinatura.
 async function getTokenEmail(request: NextRequest): Promise<string | null> {
@@ -253,7 +253,7 @@ export async function middleware(request: NextRequest) {
     pathname !== '/api/admin/check-role'
   ) {
     const email = await getTokenEmail(request)
-    if (email !== ADMIN_API_EMAIL) {
+    if (!email || !ADMIN_API_EMAILS.includes(email)) {
       return NextResponse.json(
         { error: 'Acesso negado. Requer permissao de administrador.' },
         { status: 403 }

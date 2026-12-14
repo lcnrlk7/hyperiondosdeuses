@@ -10,14 +10,23 @@ const JWT_SECRET = getJwtSecret();
 const TEAM_COOKIE_NAME = 'team_session';
 
 /**
- * Unico email autorizado a ter acesso administrativo.
+ * Emails autorizados a ter acesso administrativo.
  * Qualquer outra conta e bloqueada, mesmo que exista na tabela team_members
  * ou admin_team com role de admin/ceo. Fonte unica da verdade para o admin.
+ * Deve ser identico a ADMIN_API_EMAILS em middleware.ts.
  */
-export const ADMIN_EMAIL = 'elicecontadodiscord@gmail.com';
+export const ADMIN_EMAILS = [
+  'elicecontadodiscord@gmail.com',
+  'hyperionpay.com.br@gmail.com',
+];
+
+/** Mantido por compatibilidade com quem ainda importa ADMIN_EMAIL. */
+export const ADMIN_EMAIL = ADMIN_EMAILS[0];
 
 export function isAllowedAdmin(email?: string | null): boolean {
-  return !!email && email.trim().toLowerCase() === ADMIN_EMAIL;
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return ADMIN_EMAILS.includes(normalized);
 }
 
 export interface AdminSession {
