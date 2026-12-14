@@ -15,6 +15,12 @@ export interface AcquirerConfig {
   fee_percentage: number;
   fixed_fee?: number;
   withdrawal_fee?: number;
+  withdrawal_fee_is_percentage?: boolean;
+  // Margem de lucro (markup) que a Hyperion soma por cima do custo real
+  // cobrado pela adquirente, garantindo lucro em cada transacao.
+  deposit_markup_percentage?: number;
+  deposit_markup_fixed?: number;
+  withdrawal_markup?: number;
   route_type: 'white' | 'black';
   company_id?: string;
   max_ticket?: number;
@@ -906,11 +912,37 @@ export async function getGlobalWithdrawalFee(): Promise<number> {
 
 /**
  * Busca as taxas efetivas de um usuário.
- * FONTE UNICA DE VERDADE (sem personalizacao por usuario, sem rota):
- *  - Deposito (PIX In): FIXO em 6% + R$ 1,50 para todos.
- *  - Saque (PIX Out):   valor GLOBAL definido em Configuracoes (R$ fixo).
+ * FONTE UNICA DE VERDADE:
+ *  - Por padrao (sem personalizacao por usuario, sem rota):
+ *    - Deposito (PIX In): FIXO em 6% + R$ 1,50 para todos.
+ *    - Saque (PIX Out):   valor GLOBAL definido em Configuracoes (R$ fixo).
+ *  - Excecao: quando a adquirente do usuario cobra uma taxa real variavel
+ *    (ex.: VortexPag, que cobra por cima do valor processado), a taxa cobrada
+ *    do cliente passa a ser CUSTO REAL DA ADQUIRENTE + MARGEM DE LUCRO DA
+ *    HYPERION configurada no painel de adquirentes. Isso evita que a Hyperion
+ *    opere no prejuizo quando o custo da adquirente for maior que a taxa
+ *    global fixa.
  */
-export async function getSystemFeesForUser(_userId: string): Promise<FeeConfig> {
+export async function getSystemFeesForUser(userId: string): Promise<FeeConfig> {
+  const acquirer = await getAcquirerForUser(userId);
+
+  if (acquirer && isVortexPay(acquirer)) {
+    const costPercentage = Number(acquirer.fee_percentage) || 0;
+    const costFixed = Number(acquirer.fixed_fee) || 0;
+    const costWithdrawal = Number(acquirer.withdrawal_fee) || 0;
+    const depositMarkupPercentage = Number(acquirer.deposit_markup_percentage) || 0;
+    const depositMarkupFixed = Number(acquirer.deposit_markup_fixed) || 0;
+    const withdrawalMarkup = Number(acquirer.withdrawal_markup) || 0;
+
+    return {
+      // Taxa cobrada do cliente = custo real da VortexPag + margem de lucro da Hyperion
+      pixPercentageFee: costPercentage + depositMarkupPercentage,
+      pixFixedFee: costFixed + depositMarkupFixed,
+      withdrawalFee: costWithdrawal + withdrawalMarkup,
+      withdrawalFeeIsPercentage: Boolean(acquirer.withdrawal_fee_is_percentage),
+    };
+  }
+
   const withdrawalFee = await getGlobalWithdrawalFee();
   return {
     pixPercentageFee: GLOBAL_DEPOSIT_PERCENTAGE_FEE,

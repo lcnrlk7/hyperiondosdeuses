@@ -48,6 +48,9 @@ export async function PUT(request: Request) {
             fee_is_percentage = COALESCE(${data.fee_is_percentage}, fee_is_percentage),
             withdrawal_fee = COALESCE(${data.withdrawal_fee}, withdrawal_fee),
             withdrawal_fee_is_percentage = COALESCE(${data.withdrawal_fee_is_percentage}, withdrawal_fee_is_percentage),
+            deposit_markup_percentage = COALESCE(${data.deposit_markup_percentage}, deposit_markup_percentage),
+            deposit_markup_fixed = COALESCE(${data.deposit_markup_fixed}, deposit_markup_fixed),
+            withdrawal_markup = COALESCE(${data.withdrawal_markup}, withdrawal_markup),
             min_deposit = COALESCE(${data.min_deposit}, min_deposit),
             min_withdrawal = COALESCE(${data.min_withdrawal}, min_withdrawal),
             max_withdrawal = COALESCE(${data.max_withdrawal}, max_withdrawal),
@@ -89,7 +92,7 @@ export async function POST(request: Request) {
     const webhookSecret = isMedusaOnlineAcquirer ? randomBytes(32).toString("hex") : null;
 
     const result = await sql`
-      INSERT INTO acquirers (id, name, code, api_url, api_key, api_secret, fee_percentage, fixed_fee, fee_is_percentage, withdrawal_fee, withdrawal_fee_is_percentage, min_deposit, min_withdrawal, max_withdrawal, daily_limit, route_type, is_active, company_id, max_ticket, badge, is_selectable, webhook_secret, created_at, updated_at)
+      INSERT INTO acquirers (id, name, code, api_url, api_key, api_secret, fee_percentage, fixed_fee, fee_is_percentage, withdrawal_fee, withdrawal_fee_is_percentage, deposit_markup_percentage, deposit_markup_fixed, withdrawal_markup, min_deposit, min_withdrawal, max_withdrawal, daily_limit, route_type, is_active, company_id, max_ticket, badge, is_selectable, webhook_secret, created_at, updated_at)
       VALUES (
         ${id},
         ${body.name},
@@ -102,6 +105,9 @@ export async function POST(request: Request) {
         ${body.fee_is_percentage ?? true},
         ${body.withdrawal_fee || 0},
         ${body.withdrawal_fee_is_percentage ?? false},
+        ${body.deposit_markup_percentage || 0},
+        ${body.deposit_markup_fixed || 0},
+        ${body.withdrawal_markup || 0},
         ${body.min_deposit || 1},
         ${body.min_withdrawal || 10},
         ${body.max_withdrawal || 10000},

@@ -42,6 +42,9 @@ interface Acquirer {
   fee_is_percentage: boolean;
   withdrawal_fee: number;
   withdrawal_fee_is_percentage: boolean;
+  deposit_markup_percentage: number;
+  deposit_markup_fixed: number;
+  withdrawal_markup: number;
   min_deposit: number;
   min_withdrawal: number;
   route_type: "white" | "black";
@@ -71,8 +74,12 @@ export default function AcquirersPage() {
     api_key: "",
     api_secret: "",
     fee_percentage: 2.5,
+    fixed_fee: 0,
     withdrawal_fee: 0,
     withdrawal_fee_is_percentage: false,
+    deposit_markup_percentage: 0,
+    deposit_markup_fixed: 0,
+    withdrawal_markup: 0,
     min_deposit: 1,
     min_withdrawal: 10,
     max_withdrawal: 10000,
@@ -264,10 +271,16 @@ export default function AcquirersPage() {
               api_key: form.api_key,
               api_secret: form.api_secret,
               fee_percentage: form.fee_percentage,
+              fixed_fee: form.fixed_fee,
               withdrawal_fee: form.withdrawal_fee,
               withdrawal_fee_is_percentage: form.withdrawal_fee_is_percentage,
+              deposit_markup_percentage: form.deposit_markup_percentage,
+              deposit_markup_fixed: form.deposit_markup_fixed,
+              withdrawal_markup: form.withdrawal_markup,
               min_deposit: form.min_deposit,
               min_withdrawal: form.min_withdrawal,
+              max_withdrawal: form.max_withdrawal,
+              daily_limit: form.daily_limit,
               route_type: form.route_type,
               company_id: form.company_id,
               max_ticket: form.max_ticket,
@@ -390,8 +403,12 @@ export default function AcquirersPage() {
       api_key: "",
       api_secret: "",
       fee_percentage: 2.5,
+      fixed_fee: 0,
       withdrawal_fee: 0,
       withdrawal_fee_is_percentage: false,
+      deposit_markup_percentage: 0,
+      deposit_markup_fixed: 0,
+      withdrawal_markup: 0,
       min_deposit: 1,
       min_withdrawal: 10,
       max_withdrawal: 10000,
@@ -414,8 +431,12 @@ export default function AcquirersPage() {
       api_key: acquirer.api_key || "",
       api_secret: acquirer.api_secret || "",
       fee_percentage: acquirer.fee_percentage || 2.5,
+      fixed_fee: Number(acquirer.fixed_fee) || 0,
       withdrawal_fee: acquirer.withdrawal_fee || 0,
       withdrawal_fee_is_percentage: acquirer.withdrawal_fee_is_percentage ?? false,
+      deposit_markup_percentage: Number((acquirer as any).deposit_markup_percentage) || 0,
+      deposit_markup_fixed: Number((acquirer as any).deposit_markup_fixed) || 0,
+      withdrawal_markup: Number((acquirer as any).withdrawal_markup) || 0,
       min_deposit: acquirer.min_deposit || 1,
       min_withdrawal: acquirer.min_withdrawal || 10,
       max_withdrawal: (acquirer as any).max_withdrawal || 10000,
@@ -439,8 +460,12 @@ export default function AcquirersPage() {
       api_key: "",
       api_secret: "",
       fee_percentage: 2.5,
+      fixed_fee: 0,
       withdrawal_fee: 0,
       withdrawal_fee_is_percentage: false,
+      deposit_markup_percentage: 0,
+      deposit_markup_fixed: 0,
+      withdrawal_markup: 0,
       min_deposit: 1,
       min_withdrawal: 10,
       max_withdrawal: 10000,
@@ -707,11 +732,20 @@ export default function AcquirersPage() {
                         {acquirer.route_type === "white" ? "WHITE" : "BLACK"}
                       </span>
                       <span className="text-muted-foreground">
-                        Taxa Entrada: <span className="text-primary">{acquirer.fee_is_percentage ? `${acquirer.fee_percentage || 0}%` : `R$ ${Number(acquirer.fixed_fee || 0).toFixed(2)}`}</span>
+                        Custo Entrada: <span className="text-primary">{acquirer.fee_is_percentage ? `${acquirer.fee_percentage || 0}%` : `R$ ${Number(acquirer.fixed_fee || 0).toFixed(2)}`}</span>
                       </span>
                       <span className="text-muted-foreground">
-                        Taxa Saque: <span className="text-green-400">{acquirer.withdrawal_fee_is_percentage ? `${acquirer.withdrawal_fee || 0}%` : `R$ ${Number(acquirer.withdrawal_fee || 0).toFixed(2)}`}</span>
+                        Custo Saque: <span className="text-green-400">{acquirer.withdrawal_fee_is_percentage ? `${acquirer.withdrawal_fee || 0}%` : `R$ ${Number(acquirer.withdrawal_fee || 0).toFixed(2)}`}</span>
                       </span>
+                      {(Number((acquirer as any).deposit_markup_percentage) > 0 ||
+                        Number((acquirer as any).deposit_markup_fixed) > 0 ||
+                        Number((acquirer as any).withdrawal_markup) > 0) && (
+                        <span className="text-muted-foreground">
+                          Lucro Hyperion: <span className="text-emerald-400">
+                            +{Number((acquirer as any).deposit_markup_percentage) || 0}% +R$ {Number((acquirer as any).deposit_markup_fixed || 0).toFixed(2)} (dep.) / +{acquirer.withdrawal_fee_is_percentage ? `${Number((acquirer as any).withdrawal_markup) || 0}%` : `R$ ${Number((acquirer as any).withdrawal_markup || 0).toFixed(2)}`} (saque)
+                          </span>
+                        </span>
+                      )}
                       <span className="text-muted-foreground">
                         Min. Dep: <span className="text-foreground">R$ {Number(acquirer.min_deposit || 1).toFixed(2)}</span>
                       </span>
@@ -982,6 +1016,33 @@ export default function AcquirersPage() {
                   >
                     Preencher URL da VortexPag
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        api_url: form.api_url || "https://api.vortexpag.com",
+                        code: form.code || "vortexpay",
+                        // Custo real cobrado pela VortexPag (Cash In / Cash Out)
+                        fee_percentage: 13,
+                        fixed_fee: 1,
+                        withdrawal_fee: 5,
+                        withdrawal_fee_is_percentage: false,
+                        min_deposit: 5,
+                        max_ticket: 5000,
+                        min_withdrawal: 1,
+                        max_withdrawal: 1000,
+                        daily_limit: 3000,
+                        // Margem sugerida para a Hyperion ficar no lucro por cima do custo da VortexPag
+                        deposit_markup_percentage: 2,
+                        deposit_markup_fixed: 1,
+                        withdrawal_markup: 2,
+                      })
+                    }
+                    className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors"
+                  >
+                    Preencher taxas reais da VortexPag + margem de lucro
+                  </button>
                 </div>
               </div>
               <div>
@@ -1033,7 +1094,7 @@ export default function AcquirersPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium text-muted-foreground mb-2 block">
-                    Taxa Entrada (%)
+                    Custo Entrada - adquirente (%)
                   </label>
                   <input
                     type="number"
@@ -1046,10 +1107,28 @@ export default function AcquirersPage() {
                     step="0.1"
                     className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
                   />
+                  <p className="text-xs text-muted-foreground mt-1">O que a adquirente cobra da Hyperion por depósito.</p>
                 </div>
                 <div>
                   <label className="text-sm font-medium text-muted-foreground mb-2 block">
-                    Taxa Saque ({form.withdrawal_fee_is_percentage ? "%" : "R$"})
+                    Custo Entrada - adquirente (R$ fixo)
+                  </label>
+                  <input
+                    type="number"
+                    value={form.fixed_fee}
+                    onChange={(e) => setForm({ ...form, fixed_fee: Number(e.target.value) })}
+                    placeholder="1.00"
+                    min="0"
+                    step="0.1"
+                    className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Valor fixo somado ao percentual acima por depósito.</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground mb-2 block">
+                    Custo Saque - adquirente ({form.withdrawal_fee_is_percentage ? "%" : "R$"})
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -1074,8 +1153,78 @@ export default function AcquirersPage() {
                       <option value="percent">%</option>
                     </select>
                   </div>
+                  <p className="text-xs text-muted-foreground mt-1">O que a adquirente cobra da Hyperion por saque.</p>
                 </div>
               </div>
+
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-4">
+                <div>
+                  <p className="text-sm font-semibold text-emerald-400">Margem de lucro da Hyperion</p>
+                  <p className="text-xs text-muted-foreground">
+                    Somada por cima do custo da adquirente para definir a taxa cobrada do cliente. Vale apenas para
+                    adquirentes cuja URL é da VortexPag; demais adquirentes continuam usando a taxa global fixa.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-medium text-muted-foreground mb-2 block">
+                      Margem Depósito (%)
+                    </label>
+                    <input
+                      type="number"
+                      value={form.deposit_markup_percentage}
+                      onChange={(e) => setForm({ ...form, deposit_markup_percentage: Number(e.target.value) })}
+                      placeholder="2"
+                      min="0"
+                      step="0.1"
+                      className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium text-muted-foreground mb-2 block">
+                      Margem Depósito Fixa (R$)
+                    </label>
+                    <input
+                      type="number"
+                      value={form.deposit_markup_fixed}
+                      onChange={(e) => setForm({ ...form, deposit_markup_fixed: Number(e.target.value) })}
+                      placeholder="1"
+                      min="0"
+                      step="0.1"
+                      className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/50"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground mb-2 block">
+                    Margem Saque ({form.withdrawal_fee_is_percentage ? "%" : "R$"})
+                  </label>
+                  <input
+                    type="number"
+                    value={form.withdrawal_markup}
+                    onChange={(e) => setForm({ ...form, withdrawal_markup: Number(e.target.value) })}
+                    placeholder="2"
+                    min="0"
+                    step="0.1"
+                    className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/50"
+                  />
+                </div>
+                <div className="rounded-lg bg-background/40 p-3 text-xs text-muted-foreground space-y-1">
+                  <p>
+                    Taxa cobrada do cliente (depósito): <span className="text-foreground font-medium">
+                      {(form.fee_percentage + form.deposit_markup_percentage).toFixed(2)}% + R$ {(form.fixed_fee + form.deposit_markup_fixed).toFixed(2)}
+                    </span>
+                  </p>
+                  <p>
+                    Taxa cobrada do cliente (saque): <span className="text-foreground font-medium">
+                      {form.withdrawal_fee_is_percentage
+                        ? `${(form.withdrawal_fee + form.withdrawal_markup).toFixed(2)}%`
+                        : `R$ ${(form.withdrawal_fee + form.withdrawal_markup).toFixed(2)}`}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium text-muted-foreground mb-2 block">
