@@ -4,6 +4,7 @@ import { verifyAuth } from "@/lib/auth";
 import { getAcquirerForUser } from "@/lib/acquirers";
 import { MedusaPayments } from "@/lib/acquirers/medusa";
 import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
+import { VortexPay, isVortexPay } from "@/lib/acquirers/vortexpay";
 
 /**
  * Verifica e atualiza o status de um saque consultando a adquirente
@@ -81,6 +82,21 @@ export async function POST(request: NextRequest) {
     if (isMedusaOnline(acquirer)) {
       // Liquidante Medusa Online: GET /api/saques/:id (retorna status ja mapeado)
       const client = new MedusaOnline({ apiKey: acquirer.api_key, baseUrl: acquirer.api_url });
+      const result = await client.getWithdrawal(withdrawal.acquirer_withdrawal_id);
+      if (!result.success) {
+        return NextResponse.json({
+          success: false,
+          status: withdrawal.status,
+          message: "Não foi possível consultar status na adquirente"
+        });
+      }
+      acquirerRawStatus = result.status || "";
+      if (["completed"].includes(acquirerRawStatus)) newStatus = "completed";
+      else if (["failed", "cancelled", "refunded"].includes(acquirerRawStatus)) newStatus = "failed";
+      else newStatus = "processing";
+    } else if (isVortexPay(acquirer)) {
+      // VortexPag: GET /withdrawals/:id (retorna status ja mapeado)
+      const client = new VortexPay({ publicKey: acquirer.api_key, secretKey: acquirer.api_secret || "", baseUrl: acquirer.api_url });
       const result = await client.getWithdrawal(withdrawal.acquirer_withdrawal_id);
       if (!result.success) {
         return NextResponse.json({

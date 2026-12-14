@@ -2,13 +2,41 @@ import { verifyAdmin, accessDeniedResponse } from "@/lib/admin-auth";
 import { sql } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
+import { VortexPay, isVortexPay } from "@/lib/acquirers/vortexpay";
 
 /**
- * Consulta o saldo (disponível/bloqueado) das adquirentes Medusa Online.
- * GET  -> consulta todas as adquirentes Medusa Online
+ * Consulta o saldo (disponível/bloqueado) das adquirentes Medusa Online e VortexPag.
+ * GET  -> consulta todas as adquirentes suportadas
  * POST -> consulta uma adquirente específica { acquirerId }
  */
 async function fetchBalance(acquirer: Record<string, any>) {
+  if (isVortexPay(acquirer)) {
+    if (!acquirer.api_key || !acquirer.api_secret) {
+      return { id: acquirer.id, supported: false as const };
+    }
+    try {
+      const client = new VortexPay({ publicKey: acquirer.api_key, secretKey: acquirer.api_secret, baseUrl: acquirer.api_url });
+      const result = await client.getBalance();
+      if (!result.success) {
+        return { id: acquirer.id, supported: true as const, ok: false as const, error: result.error };
+      }
+      return {
+        id: acquirer.id,
+        supported: true as const,
+        ok: true as const,
+        available: result.available ?? 0,
+        blocked: 0,
+      };
+    } catch (error) {
+      return {
+        id: acquirer.id,
+        supported: true as const,
+        ok: false as const,
+        error: error instanceof Error ? error.message : "Erro ao consultar saldo",
+      };
+    }
+  }
+
   if (!isMedusaOnline(acquirer) || !acquirer.api_key) {
     return { id: acquirer.id, supported: false as const };
   }
@@ -41,9 +69,9 @@ export async function GET() {
 
   try {
     const acquirers = await sql`
-      SELECT id, name, code, api_url, api_key
+      SELECT id, name, code, api_url, api_key, api_secret
       FROM acquirers
-      WHERE api_url ILIKE '%medusapayments.online%'
+      WHERE api_url ILIKE '%medusapayments.online%' OR api_url ILIKE '%vortexpag.com%' OR code ILIKE 'vortex%'
       ORDER BY priority ASC
     `;
 

@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
   if (!admin) return accessDeniedResponse();
 
   const webhookUrl = buildWebhookUrl(request);
+  const vortexPayWebhookUrl = webhookUrl.replace("/api/webhooks/medusa-online", "/api/webhooks/vortexpay");
 
   const acquirers = await sql`
     SELECT id, name, code, webhook_registered_at, webhook_secret
@@ -34,9 +35,18 @@ export async function GET(request: NextRequest) {
     ORDER BY priority ASC
   `;
 
+  // A VortexPag nao oferece registro automatico de webhook via API: o
+  // merchant precisa colar a URL manualmente em "API → Webhooks" no painel deles.
+  const vortexPayAcquirers = await sql`
+    SELECT id, name FROM acquirers
+    WHERE code ILIKE 'vortex%' OR api_url ILIKE '%vortexpag.com%'
+    ORDER BY priority ASC
+  `;
+
   return NextResponse.json({
     success: true,
     webhookUrl,
+    vortexPayWebhookUrl,
     acquirers: acquirers.map((a) => ({
       id: a.id,
       name: a.name,
@@ -44,6 +54,7 @@ export async function GET(request: NextRequest) {
       registeredAt: a.webhook_registered_at,
       hasSecret: Boolean(a.webhook_secret),
     })),
+    vortexPayAcquirers: vortexPayAcquirers.map((a) => ({ id: a.id, name: a.name })),
   });
 }
 

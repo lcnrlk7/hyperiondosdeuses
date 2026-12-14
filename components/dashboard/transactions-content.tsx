@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowDownLeft,
@@ -118,7 +118,10 @@ const getStatusLabel = (status: string) => {
   }
 };
 
-export function TransactionsContent({ transactions }: TransactionsContentProps) {
+const PENDING_STATUSES = ["pending", "processing"];
+
+export function TransactionsContent({ transactions: initialTransactions }: TransactionsContentProps) {
+  const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<string | null>(null);
   const [selected, setSelected] = useState<Transaction | null>(null);
@@ -127,6 +130,61 @@ export function TransactionsContent({ transactions }: TransactionsContentProps) 
   const [exportStartDate, setExportStartDate] = useState("");
   const [exportEndDate, setExportEndDate] = useState("");
   const [exportStatus, setExportStatus] = useState("all");
+  const selectedIdRef = useRef<string | null>(null);
+
+  // Mantem a prop sincronizada caso o componente seja remontado com novos dados do servidor.
+  useEffect(() => {
+    setTransactions(initialTransactions);
+  }, [initialTransactions]);
+
+  useEffect(() => {
+    selectedIdRef.current = selected?.id ?? null;
+  }, [selected]);
+
+  // Status de transacao em tempo real: enquanto houver deposito/saque pendente
+  // ou em processamento, consulta a lista a cada 5s. Depositos pendentes tambem
+  // reconfirmam ativamente com a adquirente (via /api/pix/status), assim o
+  // usuario ve o status mudar sem precisar atualizar a pagina manualmente.
+  useEffect(() => {
+    const hasPending = transactions.some((t) => PENDING_STATUSES.includes(t.status));
+    if (!hasPending) return;
+
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        // Reconfirma ativamente os depositos PIX pendentes com a adquirente.
+        const pendingDeposits = transactions.filter(
+          (t) => PENDING_STATUSES.includes(t.status) && (t.type === "pix_in" || t.type === "deposit"),
+        );
+        await Promise.allSettled(
+          pendingDeposits.map((t) => fetch(`/api/pix/status?transactionId=${t.id}`)),
+        );
+
+        // Busca a lista atualizada (webhooks de deposito/saque atualizam o banco em tempo real).
+        const response = await fetch("/api/user/transactions?limit=100");
+        if (!response.ok || cancelled) return;
+        const data = await response.json();
+        if (cancelled || !Array.isArray(data.transactions)) return;
+
+        setTransactions(data.transactions as Transaction[]);
+
+        if (selectedIdRef.current) {
+          const updated = (data.transactions as Transaction[]).find((t) => t.id === selectedIdRef.current);
+          if (updated) setSelected(updated);
+        }
+      } catch {
+        // silencioso: nova tentativa no proximo ciclo
+      }
+    };
+
+    const interval = setInterval(poll, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions]);
 
   const handleExport = async () => {
     setExporting(true);

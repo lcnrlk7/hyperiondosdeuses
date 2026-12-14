@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { MedusaPayments, MEDUSA_STATUS_MAP } from "@/lib/acquirers/medusa";
 import { MedusaOnline, isMedusaOnline } from "@/lib/acquirers/medusa-online";
+import { VortexPay, isVortexPay } from "@/lib/acquirers/vortexpay";
 import { notifyPixPaid } from "@/lib/notifications";
 import { confirmPaymentAtomically } from "@/lib/payment-confirmation";
 
@@ -125,6 +126,23 @@ export async function GET(request: NextRequest) {
             transaction.acquirer_transaction_id || transaction.external_id
           );
           // getPix ja devolve status interno (pending/completed/failed/refunded)
+          if (checkResult.success && checkResult.status) {
+            newStatus = checkResult.status;
+            if (newStatus === "completed") {
+              paidAt = new Date().toISOString();
+            }
+          }
+        }
+        // Verificar com a adquirente VortexPag (detecta por api_url ou code)
+        else if (isVortexPay(acquirerRow)) {
+          const client = new VortexPay({
+            publicKey: acquirerRow.api_key as string,
+            secretKey: (acquirerRow.api_secret as string) || "",
+            baseUrl: acquirerRow.api_url,
+          });
+          const checkResult = await client.getPix(
+            transaction.acquirer_transaction_id || transaction.external_id
+          );
           if (checkResult.success && checkResult.status) {
             newStatus = checkResult.status;
             if (newStatus === "completed") {

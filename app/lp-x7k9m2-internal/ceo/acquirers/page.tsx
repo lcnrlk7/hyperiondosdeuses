@@ -92,9 +92,12 @@ export default function AcquirersPage() {
   const [loadingBalances, setLoadingBalances] = useState(false);
   const [webhookInfo, setWebhookInfo] = useState<{
     webhookUrl: string;
+    vortexPayWebhookUrl?: string;
     acquirers: Array<{ id: string; name: string; registered: boolean; registeredAt: string | null }>;
+    vortexPayAcquirers?: Array<{ id: string; name: string }>;
   } | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [copiedVortexWebhook, setCopiedVortexWebhook] = useState(false);
   const [registeringWebhook, setRegisteringWebhook] = useState(false);
 
   useEffect(() => {
@@ -108,7 +111,12 @@ export default function AcquirersPage() {
       const response = await fetch("/api/admin/acquirers/webhook");
       const data = await response.json();
       if (data.success) {
-        setWebhookInfo({ webhookUrl: data.webhookUrl, acquirers: data.acquirers || [] });
+        setWebhookInfo({
+          webhookUrl: data.webhookUrl,
+          vortexPayWebhookUrl: data.vortexPayWebhookUrl,
+          acquirers: data.acquirers || [],
+          vortexPayAcquirers: data.vortexPayAcquirers || [],
+        });
       }
     } catch (error) {
       console.error("Error loading webhook info:", error);
@@ -121,6 +129,15 @@ export default function AcquirersPage() {
       await navigator.clipboard.writeText(webhookInfo.webhookUrl);
       setCopiedWebhook(true);
       setTimeout(() => setCopiedWebhook(false), 2000);
+    } catch {}
+  }
+
+  async function copyVortexWebhook() {
+    if (!webhookInfo?.vortexPayWebhookUrl) return;
+    try {
+      await navigator.clipboard.writeText(webhookInfo.vortexPayWebhookUrl);
+      setCopiedVortexWebhook(true);
+      setTimeout(() => setCopiedVortexWebhook(false), 2000);
     } catch {}
   }
 
@@ -571,6 +588,50 @@ export default function AcquirersPage() {
         </div>
       )}
 
+      {/* Webhook VortexPag */}
+      {webhookInfo && webhookInfo.vortexPayAcquirers && webhookInfo.vortexPayAcquirers.length > 0 && (
+        <div className="glass rounded-2xl p-6">
+          <div className="flex items-start gap-4">
+            <div className="p-3 rounded-xl bg-primary/10">
+              <Webhook className="w-6 h-6 text-primary" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-lg font-semibold text-foreground mb-1">Webhook VortexPag</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                A VortexPag não oferece registro automático de webhook via API. Copie a URL abaixo e cole
+                manualmente no painel da VortexPag em <strong>API → Webhooks</strong> para receber status
+                de pagamentos, saques e MEDs em tempo real.
+              </p>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-4">
+                <code className="flex-1 px-4 py-2.5 bg-secondary rounded-xl text-sm text-foreground font-mono break-all">
+                  {webhookInfo.vortexPayWebhookUrl}
+                </code>
+                <button
+                  onClick={copyVortexWebhook}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground transition-colors"
+                >
+                  {copiedVortexWebhook ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedVortexWebhook ? "Copiado" : "Copiar"}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                {webhookInfo.vortexPayAcquirers.map((a) => (
+                  <span
+                    key={a.id}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground"
+                  >
+                    <Server className="w-3.5 h-3.5" />
+                    {a.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Analytics / Gráficos */}
       <AcquirerAnalytics />
 
@@ -667,7 +728,9 @@ export default function AcquirersPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {acquirer.api_url?.includes("medusapayments.online") && (
+                  {(acquirer.api_url?.includes("medusapayments.online") ||
+                    acquirer.api_url?.includes("vortexpag.com") ||
+                    acquirer.code?.toLowerCase().startsWith("vortex")) && (
                     <button
                       onClick={() => runTest(acquirer)}
                       disabled={testing === acquirer.id}
@@ -726,8 +789,10 @@ export default function AcquirersPage() {
                 </div>
               </div>
 
-              {/* Info da liquidante Medusa Online */}
-              {acquirer.api_url?.includes("medusapayments.online") && (
+              {/* Info da liquidante Medusa Online / VortexPag */}
+              {(acquirer.api_url?.includes("medusapayments.online") ||
+                acquirer.api_url?.includes("vortexpag.com") ||
+                acquirer.code?.toLowerCase().startsWith("vortex")) && (
                 <div className="mt-4 pt-4 border-t border-border flex flex-wrap items-center gap-4 text-sm">
                   <span className="text-muted-foreground">
                     Nominal exibida: <span className="text-foreground font-medium">{acquirer.name}</span>
@@ -899,15 +964,25 @@ export default function AcquirersPage() {
                   className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  Para Medusa Online use <span className="font-mono">https://api.medusapayments.online/api/v1</span>. A liquidante é detectada por esta URL.
+                  Para Medusa Online use <span className="font-mono">https://api.medusapayments.online/api/v1</span>.
+                  Para VortexPag use <span className="font-mono">https://api.vortexpag.com</span>. A liquidante é detectada por esta URL.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, api_url: "https://api.medusapayments.online/api/v1" })}
-                  className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
-                >
-                  Preencher URL da Medusa Online
-                </button>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, api_url: "https://api.medusapayments.online/api/v1" })}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                  >
+                    Preencher URL da Medusa Online
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, api_url: "https://api.vortexpag.com", code: form.code || "vortexpay" })}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+                  >
+                    Preencher URL da VortexPag
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="text-sm font-medium text-muted-foreground mb-2 block">
@@ -921,7 +996,8 @@ export default function AcquirersPage() {
                   className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 font-mono text-sm"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  Chave secreta da conta Medusa Online (formato <span className="font-mono">mk_live_...</span>).
+                  Medusa Online: chave secreta (formato <span className="font-mono">mk_live_...</span>). VortexPag: a{" "}
+                  <span className="font-mono">publicKey</span> (formato <span className="font-mono">pk_live_...</span>).
                 </p>
               </div>
               <div>
@@ -937,6 +1013,9 @@ export default function AcquirersPage() {
                   placeholder="Secret da API"
                   className="w-full px-4 py-2.5 bg-secondary border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
                 />
+                <p className="text-xs text-muted-foreground mt-1">
+                  VortexPag: a <span className="font-mono">secretKey</span> (formato <span className="font-mono">sk_live_...</span>). Obrigatória para gerar PIX, sacar e consultar saldo.
+                </p>
               </div>
               <div>
                 <label className="text-sm font-medium text-muted-foreground mb-2 block">

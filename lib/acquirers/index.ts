@@ -1,6 +1,7 @@
 import { sql } from "@/lib/db";
 import { MedusaPayments, MEDUSA_STATUS_MAP } from "./medusa";
 import { MedusaOnline, isMedusaOnline, toMedusaOnlinePixKeyType } from "./medusa-online";
+import { VortexPay, isVortexPay } from "./vortexpay";
 
 export interface AcquirerConfig {
   id: string;
@@ -311,6 +312,57 @@ export async function createPixPayment(
     }
   }
 
+  // Adquirente VortexPag (api.vortexpag.com) - Basic Auth / valores em centavos
+  if (isVortexPay(config)) {
+    try {
+      const maxTicket = Number(config.max_ticket) || 0;
+      if (maxTicket > 0 && amount > maxTicket) {
+        return {
+          success: false,
+          error: `O valor máximo permitido para esta adquirente é R$ ${maxTicket.toFixed(2)}`,
+        };
+      }
+
+      const client = new VortexPay({ publicKey: config.api_key, secretKey: config.api_secret || "", baseUrl: config.api_url });
+
+      let clienteNome = (payerName && payerName.trim()) || "Cliente Hyperion Pay";
+      let clienteDocumento = "36009722004";
+      if (userId) {
+        const u = await sql`SELECT name, cpf_cnpj FROM profiles WHERE id = ${userId}`;
+        if (u.length > 0) {
+          clienteNome = (u[0].name || clienteNome).trim();
+          clienteDocumento = (u[0].cpf_cnpj || clienteDocumento).replace(/\D/g, "") || clienteDocumento;
+        }
+      }
+
+      const result = await client.createPix({
+        valor: amount,
+        clienteNome,
+        clienteDocumento,
+        descricao: (description && description.trim()) || "Depósito via PIX - Hyperion Pay",
+        externalReference: externalId,
+        idempotencyKey: externalId,
+      });
+
+      if (!result.success) {
+        return { success: false, error: result.error };
+      }
+
+      return {
+        success: true,
+        transactionId: result.transactionId,
+        qrCode: result.qrCode,
+        copyPaste: result.qrCode,
+        expiresAt: result.expiresAt,
+        amount: result.amount ?? amount,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Erro ao processar pagamento";
+      console.error("[createPixPayment/vortexpay] Erro:", msg);
+      return { success: false, error: msg };
+    }
+  }
+
   try {
     switch (config.code) {
       case "medusa": {
@@ -436,6 +488,32 @@ export async function createWithdrawal(
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Erro ao processar saque";
       console.error("[createWithdrawal/medusa_online] Erro:", msg);
+      return { success: false, error: msg };
+    }
+  }
+
+  // Adquirente VortexPag (api.vortexpag.com)
+  if (isVortexPay(config)) {
+    try {
+      const client = new VortexPay({ publicKey: config.api_key, secretKey: config.api_secret || "", baseUrl: config.api_url });
+      const keyType = pixKeyType || detectPixKeyType(pixKey);
+      const stableIdempotencyKey = idempotencyKey || `wd-${userId || "anon"}-${crypto.randomUUID()}`;
+
+      const result = await client.requestWithdrawal({
+        valor: amount,
+        chavePix: pixKey,
+        chavePixTipo: keyType,
+        descricao: description,
+        idempotencyKey: stableIdempotencyKey,
+      });
+
+      if (!result.success) {
+        return { success: false, error: result.error };
+      }
+      return { success: true, withdrawalId: result.withdrawalId, status: result.status };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Erro ao processar saque";
+      console.error("[createWithdrawal/vortexpay] Erro:", msg);
       return { success: false, error: msg };
     }
   }
@@ -601,6 +679,16 @@ export async function getTransactionStatus(
     return { success: true, status: result.status };
   }
 
+  // Adquirente VortexPag
+  if (isVortexPay(config)) {
+    const client = new VortexPay({ publicKey: config.api_key, secretKey: config.api_secret || "", baseUrl: config.api_url });
+    const result = await client.getPix(transactionId);
+    if (!result.success) {
+      return { success: false, error: result.error };
+    }
+    return { success: true, status: result.status };
+  }
+
   try {
     switch (config.code) {
       case "medusa": {
@@ -658,6 +746,16 @@ export async function checkAcquirerBalance(acquirerCode?: string): Promise<Balan
   // Liquidante Medusa Online
   if (isMedusaOnline(config)) {
     const client = new MedusaOnline({ apiKey: config.api_key, baseUrl: config.api_url });
+    const result = await client.getBalance();
+    if (!result.success) {
+      return { success: false, error: result.error };
+    }
+    return { success: true, balance: result.available, available: result.available };
+  }
+
+  // Adquirente VortexPag
+  if (isVortexPay(config)) {
+    const client = new VortexPay({ publicKey: config.api_key, secretKey: config.api_secret || "", baseUrl: config.api_url });
     const result = await client.getBalance();
     if (!result.success) {
       return { success: false, error: result.error };
