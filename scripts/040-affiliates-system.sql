@@ -17,7 +17,7 @@ WHERE referral_code IS NULL;
 
 -- Affiliate Commissions table
 CREATE TABLE IF NOT EXISTS affiliate_commissions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   affiliate_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   referred_user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   transaction_id UUID REFERENCES transactions(id) ON DELETE SET NULL,
