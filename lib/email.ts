@@ -1,11 +1,45 @@
-import { Resend } from "resend";
+const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+const FROM_NAME = "Hyperion Pay";
+const FROM_ADDRESS = "noreply@hyperionpayments.online";
 
-function getResend(): Resend {
-  const apiKey = process.env.RESEND_API_KEY || "";
-  return new Resend(apiKey);
+interface SendEmailParams {
+  to: string;
+  subject: string;
+  html: string;
 }
 
-const FROM_EMAIL = "Hyperion Pay <noreply@hyperionpayments.online>";
+async function sendEmail({ to, subject, html }: SendEmailParams): Promise<{ error: string | null }> {
+  const apiKey = process.env.BREVO_API_KEY || "";
+  if (!apiKey) {
+    return { error: "BREVO_API_KEY nao configurada" };
+  }
+
+  try {
+    const response = await fetch(BREVO_API_URL, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "api-key": apiKey,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: FROM_NAME, email: FROM_ADDRESS },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      return { error: errorBody };
+    }
+
+    return { error: null };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 // URLs permanentes do Vercel Blob (sempre acessiveis, independente do dominio)
 const MASCOT_URL = "https://hebbkx1anhila5yf.public.blob.vercel-storage.com/mascote-3q2tQJspA2i2FZswc9TgIR7bgtnhvw.png";
@@ -173,8 +207,8 @@ export async function sendVerificationEmail(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: `${code} - Codigo de Verificacao | Hyperion Pay`,
       html: emailWrapper(content),
     });
@@ -206,8 +240,8 @@ export async function sendLoginCodeEmail(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: `${code} - Codigo de Acesso | Hyperion Pay`,
       html: emailWrapper(content),
     });
@@ -264,8 +298,8 @@ export async function sendWelcomeEmail(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: "Bem-vindo a Hyperion Pay!",
       html: emailWrapper(content),
     });
@@ -331,8 +365,8 @@ export async function sendWithdrawalNotification(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: `${cfg.title} - Hyperion Pay`,
       html: emailWrapper(content, false),
     });
@@ -377,8 +411,8 @@ export async function sendDepositNotification(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: `Deposito de R$ ${amount.toFixed(2)} recebido - Hyperion Pay`,
       html: emailWrapper(content, false),
     });
@@ -417,8 +451,9 @@ export async function sendNotificationEmail(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to, subject,
+    const { error } = await sendEmail({
+      to,
+      subject,
       html: emailWrapper(content, false),
     });
     if (error) { console.error("[Email] Erro ao enviar notificacao:", error); return false; }
@@ -459,8 +494,8 @@ export async function sendPasswordResetEmail(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: "Alteracao de Senha - Hyperion Pay",
       html: emailWrapper(content),
     });
@@ -514,8 +549,8 @@ export async function sendNewLoginAlert(
   `;
 
   try {
-    const { error } = await getResend().emails.send({
-      from: FROM_EMAIL, to,
+    const { error } = await sendEmail({
+      to,
       subject: "Novo acesso na sua conta - Hyperion Pay",
       html: emailWrapper(content, false),
     });
